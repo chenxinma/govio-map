@@ -27,7 +27,12 @@ function ChartNode({ data, id }: NodeProps) {
       .then((P) => {
         if (cancelled) return;
         plotly = P;
-        return P.react(el, nodeData.config.data, nodeData.config.layout ?? {}, { responsive: true, displayModeBar: false });
+        // BUGFIX-chart-node-static-preview：画布小图是静态预览，staticPlot 关掉框选放大/
+        // 滚轮/双击等一切交互（悬停提示一并关闭）。此前小图默认 dragmode='zoom' 可框选
+        // 放大，但 displayModeBar:false 把工具栏藏了，放大后没有「复位视图」入口、图表
+        // 永久卡在放大态。交互式缩放/取数一律走 ChartModal（点「放大」打开，自带工具栏
+        // 可复原），小图只负责展示与点击打开放大。
+        return P.react(el, nodeData.config.data, nodeData.config.layout ?? {}, { responsive: true, displayModeBar: false, staticPlot: true });
       })
       .catch((err: unknown) => {
         if (cancelled) return;

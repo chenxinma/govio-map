@@ -4,6 +4,8 @@ declare module "plotly.js-dist-min" {
   export interface PlotlyConfig {
     responsive?: boolean;
     displayModeBar?: boolean | string;
+    /** 静态图：关闭全部交互（框选放大/滚轮/双击/悬停提示），画布小图预览用 */
+    staticPlot?: boolean;
     [key: string]: unknown;
   }
 
