@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roadmap": "docs/ROADMAP.md",
-  "updatedAt": "2026-11-28T16:10:00+08:00",
+  "updatedAt": "2026-12-05T09:46:40+08:00",
   "statusFlow": [
     "pending",
     "in_progress",
@@ -91,11 +91,19 @@
           ],
           "outputDir": "docs/tasks/T3.3-multiuser-sso/",
           "scope": "单例 session → 按用户隔离会话池；OIDC 接入。",
+          "note": "**用户裁决 2026-12-05 搁置**：Govio 暂时保持单机形式以降低信息安全风险，多用户会话隔离与 SSO 暂不排期；后续收到反馈再作为新需求补入。",
           "acceptance": [
             "两会话互不可见",
             "SSO 登录流程文档"
           ],
-          "history": []
+          "history": [
+            {
+              "status": "pending",
+              "at": "2026-12-05T09:46:40+08:00",
+              "by": "main-session",
+              "note": "用户裁决搁置（同 X24 2026-11-15 先例，保留在计划可见）：Govio 暂时保持单机形式降低信息安全风险，本条暂不排期；后续收到反馈作为新需求另立条目。"
+            }
+          ]
         },
         {
           "id": "T3.4",
@@ -107,11 +115,19 @@
           ],
           "outputDir": "docs/tasks/T3.4-docker-deployment/",
           "scope": "Web 版容器化部署与安全边界。",
+          "note": "**用户裁决 2026-12-05 搁置**：随 T3.3 一并搁置，Govio 暂时保持单机形式、不做 Docker 服务化，降低信息安全风险；后续收到反馈再作为新需求补入。依赖 T3.3 同为搁置态。",
           "acceptance": [
             "docker compose 一键起",
             "部署文档"
           ],
-          "history": []
+          "history": [
+            {
+              "status": "pending",
+              "at": "2026-12-05T09:46:40+08:00",
+              "by": "main-session",
+              "note": "用户裁决随 T3.3 一并搁置：Govio 暂时保持单机形式（不做 Docker 服务化）降低信息安全风险；后续收到反馈作为新需求另立条目。"
+            }
+          ]
         }
       ],
       "archivedTaskCount": 5,
@@ -156,6 +172,12 @@
           "at": "2026-11-15T16:59:14+08:00",
           "by": "main-session",
           "note": "2026-11-15 立项归口（用户裁决「暂时不做，先留在任务计划里」）：把 X16 遗留 3 从已验收任务的 design.md 提升为可见待办条目，并附成本更正（公开仓 Actions 免费，原 12–18 小时/月估算作废）、7 项 SKIP 断言的实质内容、以及建议方案（跑全链 + 喂看板验证 windows 671）。**未获用户明确批准前不得实施。**"
+        },
+        {
+          "status": "pending",
+          "at": "2026-12-05T09:46:40+08:00",
+          "by": "main-session",
+          "note": "用户裁决继续暂缓（2026-12-05）：维持「暂时不做，先留在任务计划里」，解冻时间未定。"
         }
       ]
     },
@@ -485,7 +507,7 @@
     {
       "id": "X34",
       "title": "首次运行向导 + 数据源管理器 + 秘密结构性路由（降低初始配置门槛）",
-      "status": "done",
+      "status": "accepted",
       "kr": null,
       "dependsOn": [
         "X33"
@@ -539,6 +561,12 @@
           "at": "2026-11-28T16:10:00+08:00",
           "by": "main-session",
           "note": "Round1 两缺陷修复 + 双仓 v0.8.1 发版完成：govio PR #26（meta rel 边 CSV 表头规范化 + meta graph --mode update 旧库兼容，559+18 pytest）→ govio v0.8.1 Release 四资产回验 + PyPI 0.8.1（owner uv publish）→ govio-map PR #59（MIN_GOVIO_CLI_VERSION 0.8.1）→ npm 0.8.1 发布链全绿 + verify-release 5 项 + Release v0.8.1。待 Round2 复测表关系/指标定义导入链路 + SUS 回收后置 accepted。"
+        },
+        {
+          "status": "accepted",
+          "at": "2026-12-05T09:46:40+08:00",
+          "by": "main-session",
+          "note": "用户裁决关闭（2026-12-05）：暂未收集到更多反馈，X34 就此关闭置 accepted（原待定的 TTFV/SUS 可用性证据随关闭豁免，以 v0.8.0/v0.8.1 发版 + 测试者冷启动实测为凭）；后续收到反馈作为新需求另立条目补入。待下次人工归档批次移入 task-archive.json。"
         }
       ]
     }
