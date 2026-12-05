@@ -1,7 +1,7 @@
 # BUGFIX-chart-node-static-preview：画布小图框选放大后无法复原
 
 日期：2026-12-01（用户报障）→ 2026-12-01（修复）
-状态：**已修复，待用户验证合并（PR 见 commit）**
+状态：**已修复并验收（PR #60 已合并，2026-12-01 主会话于合并后 main 复跑验证全绿）**
 
 ## 现象
 
@@ -40,6 +40,6 @@ false` 藏掉，双击复位被「单击小图 → 打开放大弹窗」的交�
 
 ## 验证
 
-- `npm run build` / `npm run lint` / `npm run verify` 全绿（详见 PR CI）
+- `npm run build` / `npm run lint` / `npm run verify` 全绿（13 步 && 链，服务端 500 + UI 103 测试；合并后 main 复跑退出码全 0）
 - 手动验证点：画布上 chart 节点框选不再放大、单击小图打开弹窗、弹窗内框选放大后可
   用工具栏「Reset axes / Autoscale」复原
