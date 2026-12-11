@@ -170,6 +170,14 @@ describe("复制 TSV（issue #63 口径回归）", () => {
     );
     await waitFor(() => expect(screen.getByText(/已复制 4 行/)).toBeTruthy());
   });
+
+  it("剪贴板不可写 → 显示「复制失败」，不假报「已复制」（PR #64 复核意见）", async () => {
+    writeText.mockRejectedValueOnce(new Error("Write permission denied."));
+    renderPanel(twelveRows());
+    fireEvent.click(screen.getByRole("button", { name: "复制" }));
+    await waitFor(() => expect(screen.getByText("复制失败")).toBeTruthy());
+    expect(screen.queryByText(/已复制/)).toBeNull();
+  });
 });
 
 describe("列筛选行开关与 footer 文案（issue #63）", () => {
@@ -224,5 +232,21 @@ describe("重名列 id 消歧（issue #63）", () => {
     fireEvent.click(screen.getByRole("button", { name: "复制" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     expect(writeText.mock.calls[0][0]).toBe("a\ta\n1\t1\n2\t2");
+  });
+});
+
+describe("数据列与行号列同名（PR #64 复核 nit）", () => {
+  it("列名为 __rowIndex 时不与行号列撞 id，TSV 表头保留原名", async () => {
+    renderPanel(
+      dfData({
+        columns: [{ name: "__rowIndex", dtype: "string", nonNull: 1 }],
+        previewData: [{ __rowIndex: "hello" }],
+        totalRows: 1,
+      }),
+    );
+    expect(screen.getByRole("button", { name: "__rowIndex" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "复制" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(writeText.mock.calls[0][0]).toBe("__rowIndex\nhello");
   });
 });

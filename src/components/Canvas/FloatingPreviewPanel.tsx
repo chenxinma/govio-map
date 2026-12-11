@@ -32,14 +32,18 @@ const PAGE_SIZE = 10;
 
 /** 剪贴板写入：优先 Clipboard API，非安全上下文降级 execCommand */
 
-/** 剪贴板写入：优先 Clipboard API，非安全上下文降级 execCommand */
-async function writeClipboard(text: string): Promise<void> {
+/**
+ * 剪贴板写入：优先 Clipboard API，非安全上下文降级 execCommand。
+ * 如实返回是否写入成功（取 execCommand 的布尔返回值），供调用方给「复制失败」反馈
+ * ——否则失败时按钮仍会假报「已复制」（PR #64 复核意见）。
+ */
+async function writeClipboard(text: string): Promise<boolean> {
   if (navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text);
-      return;
+      return true;
     } catch {
-      /* fallthrough */
+      /* fallthrough 到降级路径 */
     }
   }
   const ta = document.createElement('textarea');
@@ -47,13 +51,15 @@ async function writeClipboard(text: string): Promise<void> {
   ta.style.position = 'fixed';
   ta.style.opacity = '0';
   document.body.appendChild(ta);
+  let ok = false;
   try {
     ta.select();
-    document.execCommand('copy');
+    ok = document.execCommand('copy');
   } catch {
-    /* 降级路径失败不抛未捕获异常（issue #63），由调用方统一给反馈 */
+    /* 降级路径失败不抛未捕获异常（issue #63），如实返回 false 由调用方给反馈 */
   }
   ta.remove();
+  return ok;
 }
 
 export default function FloatingPreviewPanel({ panel }: { panel: PreviewPanel }) {
@@ -90,8 +96,9 @@ export default function FloatingPreviewPanel({ panel }: { panel: PreviewPanel })
       enableGlobalFilter: false,
       size: 48,
     };
-    // 重名列（如 SELECT a, a）按出现次序消歧 id（issue #63），展示名/TSV 表头仍是原始列名
-    const usedIds = new Set<string>();
+    // 重名列（如 SELECT a, a）按出现次序消歧 id（issue #63），展示名/TSV 表头仍是原始列名。
+    // '__rowIndex' 预置给行号列，防数据列同名撞车（PR #64 复核 nit）
+    const usedIds = new Set<string>(['__rowIndex']);
     const names = new Map<string, string>();
     const dataCols: ColumnDef<PreviewRow>[] = data.columns.map((col) => {
       let id = col.name;
@@ -171,8 +178,8 @@ export default function FloatingPreviewPanel({ panel }: { panel: PreviewPanel })
       ...dataRows.map((row) => cols.map((c) => toTsvCell(row.getValue(c.id))).join('\t')),
     ];
     try {
-      await writeClipboard(lines.join('\n'));
-      setCopyState({ ok: true, count: dataRows.length });
+      const ok = await writeClipboard(lines.join('\n'));
+      setCopyState({ ok, count: dataRows.length });
     } catch (err) {
       console.error('[preview] Failed to copy TSV:', err);
       setCopyState({ ok: false, count: 0 });
