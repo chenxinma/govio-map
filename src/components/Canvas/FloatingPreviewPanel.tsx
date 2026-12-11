@@ -1,4 +1,4 @@
-import { useRef, useCallback, useMemo, useState } from 'react';
+import { useRef, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   useReactTable,
   flexRender,
@@ -8,7 +8,6 @@ import {
   getPaginationRowModel,
   type ColumnDef,
   type SortingState,
-  type SortingFn,
   type ColumnFiltersState,
 } from '@tanstack/react-table';
 import {
@@ -27,43 +26,24 @@ import {
 } from 'lucide-react';
 import type { PreviewPanel } from '../../store/canvas-store';
 import { useCanvasStore } from '../../store/canvas-store';
+import { numericSort, textIncludes, toTsvCell, type PreviewRow } from './preview-table-utils';
 
 const PAGE_SIZE = 10;
 
-/** 行包装：保留原始行号（排序/筛选后 `#` 列仍显示数据在 previewData 中的位置） */
-interface PreviewRow {
-  rowIndex: number;
-  cells: Record<string, unknown>;
-}
-
-/** 单元格转 TSV 文本：null 归空串，制表符/换行压成空格保证 TSV 结构不被撑破 */
-function toTsvCell(value: unknown): string {
-  return String(value ?? '').replace(/[\t\r\n]+/g, ' ');
-}
-
-/** 数值列排序：数值比较，null/空值沉底 */
-const numericSort: SortingFn<PreviewRow> = (rowA, rowB, columnId) => {
-  const toNum = (v: unknown): number | null => {
-    if (v == null || v === '') return null;
-    const n = Number(v);
-    return Number.isFinite(n) ? n : null;
-  };
-  const a = toNum(rowA.getValue(columnId));
-  const b = toNum(rowB.getValue(columnId));
-  if (a === null && b === null) return 0;
-  if (a === null) return 1;
-  if (b === null) return -1;
-  return a - b;
-};
-
 /** 剪贴板写入：优先 Clipboard API，非安全上下文降级 execCommand */
-async function writeClipboard(text: string): Promise<void> {
+
+/**
+ * 剪贴板写入：优先 Clipboard API，非安全上下文降级 execCommand。
+ * 如实返回是否写入成功（取 execCommand 的布尔返回值），供调用方给「复制失败」反馈
+ * ——否则失败时按钮仍会假报「已复制」（PR #64 复核意见）。
+ */
+async function writeClipboard(text: string): Promise<boolean> {
   if (navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text);
-      return;
+      return true;
     } catch {
-      /* fallthrough */
+      /* fallthrough 到降级路径 */
     }
   }
   const ta = document.createElement('textarea');
@@ -71,9 +51,15 @@ async function writeClipboard(text: string): Promise<void> {
   ta.style.position = 'fixed';
   ta.style.opacity = '0';
   document.body.appendChild(ta);
-  ta.select();
-  document.execCommand('copy');
+  let ok = false;
+  try {
+    ta.select();
+    ok = document.execCommand('copy');
+  } catch {
+    /* 降级路径失败不抛未捕获异常（issue #63），如实返回 false 由调用方给反馈 */
+  }
   ta.remove();
+  return ok;
 }
 
 export default function FloatingPreviewPanel({ panel }: { panel: PreviewPanel }) {
@@ -87,7 +73,11 @@ export default function FloatingPreviewPanel({ panel }: { panel: PreviewPanel })
   const [globalFilter, setGlobalFilter] = useState('');
   const [showFilters, setShowFilters] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
-  const [copiedCount, setCopiedCount] = useState<number | null>(null);
+  const [copyState, setCopyState] = useState<{ ok: boolean; count: number } | null>(null);
+  const copyTimerRef = useRef<number | undefined>(undefined);
+
+  // 「已复制」提示定时器随卸载清理（issue #63）
+  useEffect(() => () => window.clearTimeout(copyTimerRef.current), []);
 
   const { data } = panel;
 
@@ -96,7 +86,7 @@ export default function FloatingPreviewPanel({ panel }: { panel: PreviewPanel })
     [data.previewData]
   );
 
-  const columns = useMemo<ColumnDef<PreviewRow>[]>(() => {
+  const { columns, nameById } = useMemo(() => {
     const indexCol: ColumnDef<PreviewRow> = {
       id: '__rowIndex',
       header: '#',
@@ -106,16 +96,31 @@ export default function FloatingPreviewPanel({ panel }: { panel: PreviewPanel })
       enableGlobalFilter: false,
       size: 48,
     };
-    const dataCols: ColumnDef<PreviewRow>[] = data.columns.map((col) => ({
-      id: col.name,
-      accessorFn: (row) => row.cells[col.name],
-      header: col.name,
-      cell: (info) => String(info.getValue() ?? ''),
-      // 数值 dtype 走数值排序（null/空值沉底），其余走 auto
-      sortingFn: /int|float|double|decimal|real|number/i.test(col.dtype) ? numericSort : 'auto',
-      filterFn: 'includesString',
-    }));
-    return [indexCol, ...dataCols];
+    // 重名列（如 SELECT a, a）按出现次序消歧 id（issue #63），展示名/TSV 表头仍是原始列名。
+    // '__rowIndex' 预置给行号列，防数据列同名撞车（PR #64 复核 nit）
+    const usedIds = new Set<string>(['__rowIndex']);
+    const names = new Map<string, string>();
+    const dataCols: ColumnDef<PreviewRow>[] = data.columns.map((col) => {
+      let id = col.name;
+      for (let n = 2; usedIds.has(id); n += 1) id = `${col.name} (${n})`;
+      usedIds.add(id);
+      names.set(id, col.name);
+      const isNumeric = /int|float|double|decimal|real|number/i.test(col.dtype);
+      return {
+        id,
+        accessorFn: (row) => {
+          const v = row.cells[col.name];
+          // 数值列空值归一成 undefined，配合 sortUndefined:'last' 实现升降序都沉底
+          return isNumeric && (v == null || v === '') ? undefined : v;
+        },
+        header: col.name,
+        cell: (info) => String(info.getValue() ?? ''),
+        sortingFn: isNumeric ? numericSort : 'auto',
+        sortUndefined: isNumeric ? 'last' : undefined,
+        filterFn: textIncludes,
+      };
+    });
+    return { columns: [indexCol, ...dataCols], nameById: names };
   }, [data.columns]);
 
   const table = useReactTable({
@@ -125,7 +130,10 @@ export default function FloatingPreviewPanel({ panel }: { panel: PreviewPanel })
     onSortingChange: setSorting,
     onColumnFiltersChange: setColumnFilters,
     onGlobalFilterChange: setGlobalFilter,
-    globalFilterFn: 'includesString',
+    globalFilterFn: textIncludes,
+    // 统一首击升序：TanStack 默认数值列首击降序（getFirstSortDir 的 getAutoSortDir 启发式），
+    // 与字符串列首击升序不一致，预览表统一从升序开始
+    sortDescFirst: false,
     initialState: { pagination: { pageIndex: 0, pageSize: PAGE_SIZE } },
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
@@ -166,20 +174,26 @@ export default function FloatingPreviewPanel({ panel }: { panel: PreviewPanel })
     const cols = table.getAllLeafColumns().filter((c) => c.id !== '__rowIndex');
     const dataRows = table.getSortedRowModel().rows;
     const lines = [
-      cols.map((c) => c.id).join('\t'),
+      cols.map((c) => nameById.get(c.id) ?? c.id).join('\t'),
       ...dataRows.map((row) => cols.map((c) => toTsvCell(row.getValue(c.id))).join('\t')),
     ];
-    await writeClipboard(lines.join('\n'));
-    setCopiedCount(dataRows.length);
-    window.setTimeout(() => setCopiedCount(null), 1500);
-  }, [table]);
+    try {
+      const ok = await writeClipboard(lines.join('\n'));
+      setCopyState({ ok, count: dataRows.length });
+    } catch (err) {
+      console.error('[preview] Failed to copy TSV:', err);
+      setCopyState({ ok: false, count: 0 });
+    }
+    // 先清旧定时器（1.5s 内重复复制不被旧定时器提前收掉提示），卸载时统一清理（issue #63）
+    window.clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = window.setTimeout(() => setCopyState(null), 1500);
+  }, [table, nameById]);
 
   const toggleFilters = useCallback(() => {
-    setShowFilters((prev) => {
-      if (prev) setColumnFilters([]); // 收起筛选行时清掉列筛选，避免「看不见的过滤」
-      return !prev;
-    });
-  }, []);
+    // 收起筛选行时清掉列筛选，避免「看不见的过滤」；updater 保持纯函数（issue #63）
+    if (showFilters) setColumnFilters([]);
+    setShowFilters(!showFilters);
+  }, [showFilters]);
 
   return (
     <div
@@ -252,11 +266,13 @@ export default function FloatingPreviewPanel({ panel }: { panel: PreviewPanel })
               title="复制为 TSV（当前筛选结果）"
               className="flex items-center gap-1 px-2 py-1 rounded text-[11px] text-text-muted hover:bg-bg-surface transition-colors"
             >
-              {copiedCount !== null ? (
+              {copyState?.ok ? (
                 <>
                   <Check size={12} className="text-success" />
-                  <span className="text-success">已复制 {copiedCount} 行</span>
+                  <span className="text-success">已复制 {copyState.count} 行</span>
                 </>
+              ) : copyState ? (
+                <span className="text-error">复制失败</span>
               ) : (
                 <>
                   <Copy size={12} />
