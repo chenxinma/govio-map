@@ -10,16 +10,10 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), wsPlugin()],
   server: {
     port: 5173,
-    proxy: {
-      // X36 注（评审 I2）：API 基址纪律归位后 src/ 已无本代理的消费者——前端一律
-      // apiBaseFrom（页面端口 +1）直连 5174，与生产 serve.ts 双端口形态一致。
-      // 保留仅作历史兜底；它的存在会继续让新写的相对路径 /api 调用在 dev「恰好可用」，
-      // 是否移除归 X37 评估（护栏扫描 tests/integration/api-base-discipline.test.ts 已在 CI 兜底）。
-      '/api': {
-        target: 'http://localhost:5174',
-        changeOrigin: true,
-      },
-    },
+    // X37：已删除 `/api` 代理——X36 后 src/ 零相对路径 API 调用（全部 apiBaseFrom/wsBaseFrom
+    // 直连 5174，与生产 serve.ts 双端口形态一致），代理已无消费者；继续保留会让未来
+    // 新写的相对路径调用在 dev「恰好可用」而到生产被 SPA fallback 吞掉。
+    // 护栏：tests/integration/api-base-discipline.test.ts（CI 静态扫描）。
   },
   build: {
     chunkSizeWarningLimit: 700,

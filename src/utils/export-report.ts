@@ -34,6 +34,7 @@ import type {
   TableRelation,
 } from '../types';
 import { lineageEdgeAppearance, lineageKindOf } from './lineage';
+import { apiBaseFrom } from './share-link';
 import { nodeTableRelations } from './table-relations';
 import {
   TABLE_RELATIONS_SOURCE_LABELS,
@@ -1415,9 +1416,10 @@ ${renderFooter({ ...input, nodes, edges }, stats)}
 // 浏览器侧：图表静态渲染 / 审计只读通道 / 下载
 // ---------------------------------------------------------------------------
 
-/** 后端 API 基址：与 canvas-store 的 `/api/preview`、T1.2 的复跑请求同一套推导 */
+/** 后端 API 基址：X37 收口——与 canvas-store 的 `/api/preview`、复跑请求同一套
+ * apiBaseFrom 推导（不再手写「页面端口 +1」，origin 无端口时退回同源相对路径） */
 export function apiBase(): string {
-  return `http://localhost:${Number(window.location.port) + 1}`;
+  return apiBaseFrom(window.location.origin) ?? '';
 }
 
 /**

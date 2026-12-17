@@ -92,4 +92,19 @@ describe("API 基址纪律（X25/X36）：src/ 禁止相对路径 fetch('/api…
   it("豁免清单只允许 share-link.ts（纪律文档本体）", () => {
     expect([...EXEMPT]).toEqual([join("utils", "share-link.ts")]);
   });
+
+  it("手写 `location.port` 推导零残留（X37 收口：HTTP→apiBaseFrom / WS→wsBaseFrom）", () => {
+    // 页面端口只允许经 share-link.ts 的两个推导函数获取（它们解析 origin，
+    // 无端口时退回同源而不是 NaN）；src/ 内直接碰 location.port 即违规。
+    const offenders: string[] = [];
+    for (const file of collectSourceFiles(SRC_DIR)) {
+      if (/location\.port/.test(readFileSync(file, "utf-8"))) {
+        offenders.push(relative(SRC_DIR, file).split(sep).join("/"));
+      }
+    }
+    expect(
+      offenders,
+      `发现手写 location.port 推导，HTTP 改用 apiBaseFrom / WS 改用 wsBaseFrom（src/utils/share-link.ts）: ${offenders.join(", ")}`,
+    ).toEqual([]);
+  });
 });

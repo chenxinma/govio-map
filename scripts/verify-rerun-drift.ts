@@ -307,7 +307,8 @@ console.log("\n[5] store → canvas_save → loadCanvas → hydrateSession（记
   const { useCanvasStore } = await import("../src/store/canvas-store.js");
   const requests: Array<{ url: string; body: string }> = [];
   let respondWith: { status: number; payload: unknown } = { status: 200, payload: { record: driftRecord } };
-  (globalThis as { window?: unknown }).window = { location: { port: "5173" } };
+  // X37 收口后 canvas-store 走 window.location.origin 推导基址——mock 补 origin（防 NaN 回归）
+  (globalThis as { window?: unknown }).window = { location: { port: "5173", origin: "http://localhost:5173" } };
   (globalThis as { fetch?: unknown }).fetch = async (url: string, init: { body?: string }) => {
     requests.push({ url, body: String(init?.body ?? "") });
     return { ok: respondWith.status === 200, status: respondWith.status, json: async () => respondWith.payload };

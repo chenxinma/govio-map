@@ -1,4 +1,5 @@
 import type { AnalysisManifest, CaliberCheck, DatasourceType, SemanticRef, TableRelation, TableRelationsSource } from '../types';
+import { wsBaseFrom } from '../utils/share-link';
 
 export interface CanvasEvent {
   type: "govio_node_create";
@@ -62,9 +63,10 @@ class WebSocketCanvasService implements CanvasService {
   }
 
   private connect() {
-      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const wsPort = parseInt(window.location.port) + 1;
-      this.ws = new WebSocket(`${protocol}//${window.location.hostname}:${wsPort}/canvas`);
+      // X37 收口：WS 基址走 share-link.wsBaseFrom（与 useChat 的 /ws 同一推导）
+      const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const wsBase = wsBaseFrom(window.location.origin) ?? `${wsProto}//${window.location.host}`;
+      this.ws = new WebSocket(`${wsBase}/canvas`);
 
       this.ws.onopen = () => {
         console.log("[canvas-service] Connected to /canvas");
