@@ -11,6 +11,11 @@
  * `apiBaseFrom(window.location.origin) ?? ''` 前缀（dev/生产双端口 = 页面端口 +1；
  * origin 无端口的单端口同源托管才退回相对路径）。
  * 详见 docs/tasks/BUGFIX-api-base-relative-fetch.md。
+ *
+ * 覆盖面声明（评审 L2）：本护栏只扫 **fetch 直接字面量**（含 fetch( 换行后接字面量
+ * 的多行形态，评审 L1）；不覆盖间接 URL 构造（`new Request('/api/…')`、变量中转后
+ * fetch(u)、axios 等）——静态扫描固有局限，间接形态靠 code review 把关，
+ * 不要把扫描绿当全覆盖。
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -25,8 +30,12 @@ const SRC_DIR = fileURLToPath(new URL("../../src", import.meta.url));
  */
 const EXEMPT = new Set([join("utils", "share-link.ts")]);
 
-/** 相对路径 fetch 直连 /api：fetch('/api…') / fetch("/api…") / fetch(`/api…`) */
-const RELATIVE_API_FETCH = /fetch\(\s*['"`]\/api\//;
+/**
+ * 相对路径 fetch 直连 /api：fetch('/api…') / fetch("/api…") / fetch(`/api…`)。
+ * `\s*` 跨行：多行形态 fetch(\n  '/api/…' 同样命中（评审 L1，逐行匹配会被绕过）。
+ * 整文件 matchAll，行号由 match index 之前的换行数推导（报 `fetch(` 起始行，足够定位调用）。
+ */
+const RELATIVE_API_FETCH = /fetch\(\s*['"`]\/api\//g;
 
 function collectSourceFiles(dir: string, acc: string[] = []): string[] {
   for (const entry of readdirSync(dir)) {
@@ -45,18 +54,17 @@ function scanViolations(): string[] {
   for (const file of collectSourceFiles(SRC_DIR)) {
     const rel = relative(SRC_DIR, file);
     if (EXEMPT.has(rel)) continue;
-    const lines = readFileSync(file, "utf-8").split(/\r?\n/);
-    lines.forEach((line, i) => {
-      if (RELATIVE_API_FETCH.test(line)) {
-        violations.push(`${rel.split(sep).join("/")}:${i + 1}: ${line.trim()}`);
-      }
-    });
+    const content = readFileSync(file, "utf-8");
+    for (const m of content.matchAll(RELATIVE_API_FETCH)) {
+      const line = content.slice(0, m.index).split(/\r?\n/).length;
+      violations.push(`${rel.split(sep).join("/")}:${line}: ${m[0].trim()}`);
+    }
   }
   return violations;
 }
 
 describe("API 基址纪律（X25/X36）：src/ 禁止相对路径 fetch('/api…')", () => {
-  it("静态扫描零违规（生产 serve.ts 无 /api 代理，相对路径会被 SPA fallback 成 index.html）", () => {
+  it("静态扫描零违规（含多行 fetch 形态；生产 serve.ts 无 /api 代理，相对路径会被 SPA fallback 成 index.html）", () => {
     const violations = scanViolations();
     expect(
       violations,
@@ -64,12 +72,21 @@ describe("API 基址纪律（X25/X36）：src/ 禁止相对路径 fetch('/api…
     ).toEqual([]);
   });
 
-  it("曾经的三个违规调用点已钉在 apiBaseFrom 惯用法上", () => {
+  it("多行形态 fetch(\\n '/api/…') 也能被扫到（评审 L1 回归自测）", () => {
+    // 直接复用扫描正则验证多行命中，不往 src/ 里真植违规代码
+    const multiline = "const res = await fetch(\n  '/api/execute-sql',\n  { method: 'POST' },\n);";
+    const hits = [...multiline.matchAll(RELATIVE_API_FETCH)];
+    expect(hits.length).toBe(1);
+    // 行号推导：报的是 `fetch(` 起始行（调用头，第 1 行），足够定位违规调用
+    expect(multiline.slice(0, hits[0].index).split(/\r?\n/).length).toBe(1);
+  });
+
+  it("曾经的三个违规调用点已钉在 apiBaseFrom 惯用法上（引号风格不敏感，评审 I1）", () => {
     const sqlModal = readFileSync(join(SRC_DIR, "components", "Nodes", "SQLModal.tsx"), "utf-8");
     const chatInput = readFileSync(join(SRC_DIR, "components", "Chat", "ChatInput.tsx"), "utf-8");
     // SQLModal：sql-editor-init + execute-sql 两处；ChatInput：skills 一处
-    expect(sqlModal.match(/apiBaseFrom\(window\.location\.origin\) \?\? ''/g)?.length).toBe(2);
-    expect(chatInput.match(/apiBaseFrom\(window\.location\.origin\) \?\? ""/g)?.length).toBe(1);
+    expect(sqlModal.match(/apiBaseFrom\(window\.location\.origin\)\s*\?\?\s*['"]/g)?.length).toBe(2);
+    expect(chatInput.match(/apiBaseFrom\(window\.location\.origin\)\s*\?\?\s*['"]/g)?.length).toBe(1);
   });
 
   it("豁免清单只允许 share-link.ts（纪律文档本体）", () => {
