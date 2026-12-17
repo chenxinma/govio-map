@@ -68,7 +68,7 @@ export default function DataSourcesModal({ onClose }: DataSourcesModalProps) {
   const [testOutcome, setTestOutcome] = useState<OnboardingOutcome | null>(null);
   const [rowAction, setRowAction] = useState<{ name: string; kind: "delete" } | null>(null);
 
-  // 一键导元数据（import_metadata，仅 DuckDB；长耗时带进度）
+  // 一键导元数据（import_metadata，全部已配置数据源类型，X35；长耗时带进度）
   const [importFor, setImportFor] = useState<string | null>(null);
   const [importSchemas, setImportSchemas] = useState("main");
   const [importBusy, setImportBusy] = useState(false);
@@ -294,7 +294,7 @@ export default function DataSourcesModal({ onClose }: DataSourcesModalProps) {
                         setImportProgress([]);
                       }}
                       className="inline-flex items-center gap-1 text-text-muted hover:text-brand transition-colors px-1.5 py-1 rounded hover:bg-brand/10"
-                      title="一键导入元数据到知识图谱（DuckDB）"
+                      title="一键导入元数据到知识图谱（全部已配置数据源类型）"
                     >
                       <Upload size={13} /> 元数据
                     </button>
@@ -322,13 +322,13 @@ export default function DataSourcesModal({ onClose }: DataSourcesModalProps) {
             {importFor && (
               <div className="border border-border-subtle rounded-md p-3 space-y-2">
                 <div className="text-xs text-text-secondary">
-                  导入「{importFor}」的元数据到知识图谱（目前仅 DuckDB 数据源支持一键；其它类型会给出引导）
+                  导入「{importFor}」的元数据到知识图谱（支持 duckdb / mysql / postgres / trino；schema 报错时会列出可导入的 schema）
                 </div>
                 <div className="flex items-center gap-2">
                   <input
                     value={importSchemas}
                     onChange={(e) => setImportSchemas(e.target.value)}
-                    placeholder="schemas，如 main"
+                    placeholder="schemas，逗号分隔（DuckDB=main / PostgreSQL=public / MySQL=库名 / Trino=catalog.schema）"
                     className="flex-1 h-8 bg-bg-primary border border-border-default rounded-md px-2.5 text-sm text-text-primary placeholder:text-text-dim focus:outline-none focus:border-brand/50"
                   />
                   <button

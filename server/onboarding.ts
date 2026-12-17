@@ -556,7 +556,7 @@ export async function testModel(
   }
 }
 
-// ── 一键导元数据（govio-cli meta import-schema，仅 DuckDB） ──────────────────
+// ── 一键导元数据（govio-cli meta import-schema，≥0.9.1 支持全部已配置数据源类型） ──────
 
 export interface ImportMetadataParams {
   datasource: string;
@@ -565,8 +565,16 @@ export interface ImportMetadataParams {
 }
 
 /**
- * 一键导元数据：`govio-cli meta import-schema`（仅 DuckDB）。非 DuckDB 不支持一键，
- * 返回可读引导文案（不是错误堆栈）。长耗时：onStdout 行经脱敏后转进度回调。
+ * 一键导元数据：`govio-cli meta import-schema`。govio-cli ≥0.9.1 支持全部已配置
+ * 数据源类型（duckdb/mysql/postgres/trino，X35）：`--datasource` 只传数据源名，
+ * 凭据由 CLI 进程内解密回填，零进 argv/日志。长耗时：onStdout 行经脱敏后转进度回调。
+ * 失败分类（顺序重要：schema 错误文案也含「不存在」，必须先于 not_found 判）：
+ *  - schema：未发现任何表/在元数据源中不存在或为空 → 原样转述 CLI 的「可导入的 schema」清单
+ *  - not_found：数据源未配置 → 指引先添加
+ *  - version：旧 CLI（<0.9.1）报「仅支持 DuckDB」→ 升级引导（MIN 已抬 0.9.1，此分支是锁旧版环境的兜底）
+ *  - connection：CLI 包装过的连接/账号错误（实测文案「读取元数据失败…请检查网络/账号配置」）
+ *  - 连接类兜底：复用 classifyDatasourceError（auth/host/port/timeout/dns）+ CONNECTION_HINTS（裸 sqlalchemy 异常形态）
+ *  - exec：其余通用失败
  */
 export async function importMetadata(
   params: ImportMetadataParams,
@@ -586,15 +594,30 @@ export async function importMetadata(
     return { ok: true, data: { mode } };
   }
   const message = res.stderr.trim() || res.stdout.trim() || "导入元数据失败";
-  if (message.includes("仅支持 DuckDB") || message.includes("不是 duckdb://")) {
-    return fail(
-      "一键导元数据目前仅支持 DuckDB 数据源",
-      "unsupported",
-      "其它类型（MySQL/PostgreSQL 等）请在聊天中描述要导入的表，由 agent 使用 govio-cli meta meta 命令导入",
-    );
+  // schema 不存在/为空：0.9.1 报错自带可导入 schema 清单（实测文案：
+  // 「❌ 未发现任何表: schema [x] 在元数据源中不存在或为空…可导入的 schema: …」），原样转述
+  if (message.includes("未发现任何表") || message.includes("可导入的 schema") || message.includes("在元数据源中不存在或为空")) {
+    return fail(message, "schema", "请按错误信息中「可导入的 schema」清单修正后重试");
   }
   if (message.includes("不存在")) {
     return fail(message, "not_found", "请先在数据源管理器中添加该数据源，再导入元数据");
+  }
+  // 旧版 CLI（<0.9.1）的类型门控文案：给升级引导而不是让用户换聊天路径
+  if (message.includes("仅支持 DuckDB") || message.includes("不是 duckdb://")) {
+    return fail(
+      "当前 govio-cli 版本过旧（<0.9.1），一键导元数据仅支持 DuckDB",
+      "version",
+      "请升级 govio-cli 至 0.9.1+（重跑向导「环境自检」会自动升级），或在聊天中由 agent 用 meta meta 命令导入",
+    );
+  }
+  // CLI（0.9.1）包装过的连接/账号错误：实测文案「❌ 读取元数据失败: 数据源 'x'（url）（InternalError）；
+  // 请检查网络/账号配置」——无 auth/dns 等关键词，classifyDatasourceError 会落 other，专门给贴症 hint
+  if (message.includes("读取元数据失败") || message.includes("请检查网络/账号配置")) {
+    return fail(message, "connection", "请检查该数据源的网络可达性与账号权限（可用数据源管理器的「测试连接」），后重试");
+  }
+  const kind = classifyDatasourceError(message);
+  if (kind !== "other") {
+    return fail(message, kind, CONNECTION_HINTS[kind]);
   }
   return fail(message, "exec", "请检查数据源与 schema 列表后重试");
 }
