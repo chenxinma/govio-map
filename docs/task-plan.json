@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roadmap": "docs/ROADMAP.md",
-  "updatedAt": "2026-12-17T21:22:00+08:00",
+  "updatedAt": "2026-12-17T21:36:00+08:00",
   "statusFlow": [
     "pending",
     "in_progress",
@@ -639,6 +639,43 @@
           "at": "2026-12-17T21:22:00+08:00",
           "by": "main-session",
           "note": "实现完成，PR #66 已开待用户合并。变更：SQLModal.tsx 两处 fetch（sql-editor-init/execute-sql）与 ChatInput.tsx（skills）改 apiBaseFrom 惯用法；新增护栏 tests/integration/api-base-discipline.test.ts（静态扫描 src/ 零相对路径 fetch(/api…) + 钉住 3 调用点 + 豁免清单锁死）；交付物 docs/tasks/BUGFIX-api-base-relative-fetch.md（随 PR 走）。本地门槛全绿：build ✅ lint ✅（0 errors）verify ✅ 13 脚本 + vitest integration 36·513→37·516（+1 文件/+3 例）+ UI 13·116，verify 后 git status 干净。commit f6dd7ca。生产形态实测（node dist-server/cli.mjs 走一遍 SQL 编辑器执行）留待合并后验收；verificationBaseline 同步（36·513→36·516）待验收时记账。"
+        },
+        {
+          "status": "done",
+          "at": "2026-12-17T21:36:00+08:00",
+          "by": "main-session",
+          "note": "PR #66 首轮评审（结论「可合，2 低 + 3 信息」）处置完毕并推 b91e028：L1 护栏改整文件 matchAll（多行 fetch 形态命中 + 自测例，integration 37·516→37·517）；L2 覆盖面声明落测试头注释与 BUGFIX 文档；I1 钉住断言引号不敏感；I2 vite /api 代理注明死配置；I3 三项归口新立 X37。本地 build/lint/verify 复跑全绿。PR 已评论处置清单，待用户合并；verificationBaseline 目标计数更新为 36·513 → 37·517。"
+        }
+      ]
+    },
+    {
+      "id": "X37",
+      "title": "生产托管与 API 基址加固：serve.ts 非 GET 未命中返回 405/404（SPA fallback 不再伪装成功）+ 手写 port+1 推导收口 apiBaseFrom + vite /api 死代理移除评估",
+      "status": "pending",
+      "kr": null,
+      "dependsOn": [
+        "X36"
+      ],
+      "note": "来源：X36（PR #66）评审信息项 I2/I3 归口立项（评审人建议 405 加固「尽早做」——它能兜住下一个 L1 式漏网违规：相对路径 API 调用在生产被 SPA fallback 成 index.html 200，把打空伪装成成功返回）。三个子项同属「托管形态与基址推导」一个面：① server/serve.ts:58-64 SPA fallback 不区分方法，POST /api/* 未命中也返回 index.html 200；② src/store/canvas-store.ts:397/448 与 src/utils/export-report.ts:1420 手写 `location.port + 1`（origin 无端口时算出 NaN+1，与 apiBaseFrom 的 null→同源回退语义分叉），未收口 X25 纪律函数；③ vite.config.ts `/api` 代理已无消费者（X36 后 src/ 零相对路径调用），继续存在会让未来新写的相对路径调用在 dev「恰好可用」，与防复发目标相反（X36 已注明死配置，移除与否在此评估）。",
+      "scope": [
+        "serve.ts 静态服务器：/api/* 前缀未命中（及一切非 GET 未命中路径）返回 405/404 JSON 错误而非 index.html 200；GET 非 /api 路径保留 SPA fallback（前端路由 /share/<token> 依赖它）；补对应断言（serve 路由行为测试）",
+        "canvas-store.ts 两处与 export-report.ts apiBase() 收口到 apiBaseFrom(window.location.origin)（保持既有测试绿，语义差异仅 origin 无端口分支：NaN+1 → 同源相对路径）",
+        "vite /api 代理移除评估：删除后 npm run dev 全链路（登录态聊天/画布/预览/SQL 编辑器/技能列表/分享）实测 + 护栏测试仍绿则删；有隐藏消费者则保留并注明原因",
+        "verificationBaseline 同步（若断言数变化）；合入 main 走 GitHub PR（用户合并）"
+      ],
+      "acceptance": [
+        "生产形态（node dist-server/cli.mjs）POST 任意未命中 /api/* 路径返回 405/404 JSON，不再返回 index.html；GET /share/<token> 等前端路由 SPA fallback 不回归",
+        "src/ 内 `location.port + 1` 手写推导零残留（api-base-discipline 护栏或新增断言钉住）；dev/生产行为均不回归",
+        "vite /api 代理处置有结论（删除 + dev 全链路实测记录，或保留 + 理由注释）",
+        "build/lint/verify 全绿、verify 后 git status 干净；走 PR 由用户合并"
+      ],
+      "outputDir": "docs/tasks/X37-serve-hosting-hardening/",
+      "history": [
+        {
+          "status": "pending",
+          "at": "2026-12-17T21:36:00+08:00",
+          "by": "main-session",
+          "note": "立项。X36/PR #66 评审信息项 I2/I3 归口：serve.ts 405 加固（评审建议尽早做）、port+1 手写推导收口 apiBaseFrom、vite /api 死代理移除评估。依赖 X36 合并。"
         }
       ]
     }
