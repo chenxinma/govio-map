@@ -13,9 +13,10 @@
  *    Plotly 静态渲染成内联图片）与包根 `bundle.json`（清单 + 逐文件校验和）；
  *  - fflate 打 zip → `a[download]` 下载（用户裁决 ④：只走浏览器下载，不写工作目录）。
  *
- * 基址纪律（X25）：API 一律 `apiBaseFrom(window.location.origin) ?? ''`。刻意**不复用**
- * `export-report.ts` 的 `fetchAuditAppendix()`——它内部那份 `apiBase()` 还是「页面端口 +1」
- * 硬编码（X25 遗留 2，归口 T3.4），这里自己拉审计通道并用 `parseAuditEntries()` 收敛。
+ * 基址纪律（X25）：API 一律 `apiBaseFrom(window.location.origin) ?? ''`（export-report.ts
+ * 的 `apiBase()` 已在 X37 收口为同一推导）。这里仍自己拉审计通道并用
+ * `parseAuditEntries()` 收敛，与 `fetchAuditAppendix()` 的报告上下文分离（历史决定，
+ * 非基址问题；不属 X37 面，未顺带重构）。
  */
 import { strToU8, zipSync, type Zippable } from "fflate";
 import type { Edge, Node } from "@xyflow/react";

@@ -4,6 +4,7 @@ import type { Node, Edge, Connection, OnNodesChange, OnEdgesChange } from '@xyfl
 import { addEdge, applyNodeChanges, applyEdgeChanges, Position } from '@xyflow/react';
 import type { CanvasNodeData, DataFrameNodeData, ReferencedNode, RerunRecord, SemanticRef } from '../types';
 import { lineageEdge, withSemanticHandles } from '../utils/lineage';
+import { apiBaseFrom } from '../utils/share-link';
 import { tableSemanticEdgeCandidates } from '../utils/table-relations';
 import { relationEdgeLabel } from '../utils/table-relations-ui';
 import { MOCK_TABLES } from '../data/mock-tables';
@@ -394,8 +395,10 @@ export const useCanvasStore = create<CanvasStore>()(
     try {
       // 只传 nodeId：复跑用的 SQL/数据源由后端从 canvas sidecar 里固化的 Manifest 读取，
       // 不接受前端传入的 SQL，避免「复跑」变成「重跑当前输入」。
-      const apiPort = Number(window.location.port) + 1;
-      const res = await fetch(`http://localhost:${apiPort}/api/rerun-dataframe`, {
+      // X37 收口（原 X25 遗留 2）：API 基址走 apiBaseFrom，不再手写「页面端口 +1」
+      //（origin 无端口 → 同源相对路径；hostname 也跟页面真实值而非写死 localhost）。
+      const apiBase = apiBaseFrom(window.location.origin) ?? '';
+      const res = await fetch(`${apiBase}/api/rerun-dataframe`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ nodeId }),
@@ -444,9 +447,9 @@ export const useCanvasStore = create<CanvasStore>()(
     });
 
     // Fetch preview data from backend
-    // 基址仍是本仓约定的「页面端口 +1」（X25 遗留 2，归口 T3.4 统一收敛），本处刻意不动。
-    const apiPort = Number(window.location.port) + 1;
-    fetch(`http://localhost:${apiPort}/api/preview?df=${encodeURIComponent(data.dfName)}&rows=50`)
+    // X37 收口（原注释「X25 遗留 2，刻意不动」作废）：API 基址走 apiBaseFrom。
+    const apiBase = apiBaseFrom(window.location.origin) ?? '';
+    fetch(`${apiBase}/api/preview?df=${encodeURIComponent(data.dfName)}&rows=50`)
       .then(async (res) => {
         if (!res.ok) {
           const detail = ((await res.json().catch(() => null)) as { error?: string } | null)?.error;

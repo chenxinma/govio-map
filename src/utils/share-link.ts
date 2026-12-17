@@ -38,6 +38,18 @@ export function apiBaseFrom(pageOrigin: string): string | null {
 }
 
 /**
+ * WebSocket 后端基址（不含尾斜杠）：与 `apiBaseFrom` 同一推导（页面端口 +1），
+ * 协议 http→ws / https→wss（X37 收口：useChat 的 /ws 与 canvas-service 的 /canvas
+ * 不再各自手写「端口 +1」）。origin 无端口（单端口同源托管）→ null，调用方退回
+ * 同源 ws 地址。
+ */
+export function wsBaseFrom(pageOrigin: string): string | null {
+  const base = apiBaseFrom(pageOrigin);
+  if (base === null) return null;
+  return base.replace(/^http/, "ws");
+}
+
+/**
  * 分享链接（绝对地址）：`shareLink("/share/<token>", window.location.origin)`。
  *
  * **只接受页面 origin**，不接受 API 基址——这是本模块存在的唯一理由（见文件头）。

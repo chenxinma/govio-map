@@ -3,6 +3,7 @@ import type { Node, Edge } from "@xyflow/react";
 import type { ReferencedNode } from "../types";
 import type { ModelsConfig } from "../types/models-config";
 import { createPendingAck } from "../utils/pending-ack";
+import { wsBaseFrom } from "../utils/share-link";
 import type {
   WSClientMessage,
   WSServerMessage,
@@ -272,9 +273,11 @@ export function useChat() {
     if (disposedRef.current) return;
     if (wsRef.current?.readyState === WebSocket.OPEN) return;
 
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const wsPort = parseInt(window.location.port) + 1;
-    const ws = new WebSocket(`${protocol}//${window.location.hostname}:${wsPort}/ws`);
+    // X37 收口：WS 基址走 share-link.wsBaseFrom（页面端口 +1，http→ws / https→wss）；
+    // origin 无端口时退回同源 ws——不再手写 parseInt(port)+1（无端口会算出 NaN）。
+    const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const wsBase = wsBaseFrom(window.location.origin) ?? `${wsProto}//${window.location.host}`;
+    const ws = new WebSocket(`${wsBase}/ws`);
 
     ws.onopen = () => {
       if (wsRef.current !== ws) return;

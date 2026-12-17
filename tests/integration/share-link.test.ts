@@ -9,7 +9,7 @@
  * 详见 docs/tasks/BUGFIX-share-link-port.md。
  */
 import { describe, expect, it } from "vitest";
-import { apiBaseFrom, shareLink } from "../../src/utils/share-link.js";
+import { apiBaseFrom, shareLink, wsBaseFrom } from "../../src/utils/share-link.js";
 
 /** main.tsx 的分享路由正则——链接路径必须能被它匹配，否则渲染的是主应用而不是 ShareView */
 const SHARE_ROUTE = /^\/share\/([a-f0-9]{32})\/?$/;
@@ -78,5 +78,21 @@ describe("shareLink：分享链接必须用页面 origin（X25 回归主案例�
     expect(shareLink(`/share/${TOKEN}?from=chat`, "http://localhost:5173")).toBe(
       `http://localhost:5173/share/${TOKEN}?from=chat`,
     );
+  });
+});
+
+describe("wsBaseFrom：WebSocket 基址（X37 收口，useChat /ws 与 canvas-service /canvas 同源推导）", () => {
+  it("http → ws，端口 +1（与 apiBaseFrom 同一推导）", () => {
+    expect(wsBaseFrom("http://localhost:5173")).toBe("ws://localhost:5174");
+  });
+
+  it("https → wss", () => {
+    expect(wsBaseFrom("https://dev.example.com:8080")).toBe("wss://dev.example.com:8081");
+  });
+
+  it("无端口/不可解析 → null（调用方退回同源 ws 地址，不猜端口）", () => {
+    expect(wsBaseFrom("https://govio.example.com")).toBeNull();
+    expect(wsBaseFrom("")).toBeNull();
+    expect(wsBaseFrom("not a url")).toBeNull();
   });
 });
