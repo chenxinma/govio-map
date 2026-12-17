@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roadmap": "docs/ROADMAP.md",
-  "updatedAt": "2026-12-17T20:56:00+08:00",
+  "updatedAt": "2026-12-17T21:02:00+08:00",
   "statusFlow": [
     "pending",
     "in_progress",
@@ -599,6 +599,34 @@
           "at": "2026-12-17T20:56:00+08:00",
           "by": "main-session",
           "note": "立项。用户 2026-12-17 指令：新 govio-cli 支持导入元数据时直接指定已配置数据源（v0.9.1 import-schema 多源，govio commit 67e7b41），据此界面元数据一键导入应支持除 DuckDB 外的已配置数据源。主会话已盘点 govio-map 侧 5 处 DuckDB 门控（见 note ①-⑤）。"
+        }
+      ]
+    },
+    {
+      "id": "X36",
+      "title": "BUGFIX：SQL 编辑器/技能列表用相对路径打 API，npx 生产模式下被 SPA fallback 吞掉（POST /api/execute-sql 返回 index.html，不执行）",
+      "status": "pending",
+      "kr": null,
+      "dependsOn": [],
+      "note": "用户 2026-12-17 实测报告：`npx govio-map` 运行时，界面 SQL 编辑器执行 POST http://localhost:5173/api/execute-sql 返回页面本身（index.html），SQL 未执行。根因：dev 下 Vite(5173) 有 `/api`→5174 代理（vite.config.ts server.proxy），相对路径 fetch 恰好可用；生产 `npx govio-map` 走 server/serve.ts 双端口托管（静态 5173 + 后端 5174，无 /api 代理），静态服务器对未命中文件的请求一律 SPA fallback 返回 index.html 200 —— 相对路径 API 调用全部打空。违反 X25 基址纪律（API 一律 `apiBaseFrom(window.location.origin) ?? ''`，页面端口 +1）的共 3 处：① src/components/Nodes/SQLModal.tsx:64 `fetch('/api/sql-editor-init')`（生产下数据源/DataFrame 列表为空）；② SQLModal.tsx:97 `fetch('/api/execute-sql')`（本次报告主症状）；③ src/components/Chat/ChatInput.tsx:174 `fetch('/api/skills')`（生产下 /skill: 建议项静默为空，catch(()=>{}) 吞掉 JSON 解析错误）。后端 CORS/预检（server/security.ts corsHeadersFor + preflight 204）已覆盖跨源调用，无需后端改动。",
+      "scope": [
+        "SQLModal.tsx 两处 fetch 与 ChatInput.tsx 一处 fetch 改为 X25 惯用法：`apiBaseFrom(window.location.origin) ?? ''` 前缀（在 effect/handler 内惰性求值，不在模块顶层触碰 window）",
+        "新增回归护栏 tests/integration/api-base-discipline.test.ts：静态扫描 src/**/*.{ts,tsx}，断言零相对路径 fetch('/api…') 字面量（src/utils/share-link.ts 文档注释除外）",
+        "交付物 docs/tasks/BUGFIX-api-base-relative-fetch.md（根因/修复/验证单文档，随代码 PR 走）",
+        "合入 main 走 GitHub PR（CI build+lint+verify 绿 → 用户合并）；合并后验收时同步 verificationBaseline（新增 1 个 integration 测试文件的 vitest 计数）"
+      ],
+      "acceptance": [
+        "生产模式（npm run build + node dist-server/cli.mjs，或 npx govio-map）下 SQL 编辑器可打开（数据源/DataFrame 列表非空）且执行 SQL 成功建 DataFrame 节点；聊天框 /skill: 建议项非空",
+        "dev 模式（npm run dev）三个调用点行为不回归（改走 5174 跨源，预检由既有 CORS 处理）",
+        "api-base-discipline 扫描断言绿；build/lint/verify 全绿、verify 后 git status 干净；走 PR 由用户合并"
+      ],
+      "outputDir": "docs/tasks/BUGFIX-api-base-relative-fetch.md",
+      "history": [
+        {
+          "status": "pending",
+          "at": "2026-12-17T21:02:00+08:00",
+          "by": "main-session",
+          "note": "立项。用户实测报告 npx govio-map 下 POST /api/execute-sql 返回页面本身。主会话已定位根因（serve.ts 静态托管无 /api 代理 + SPA fallback；3 处相对路径 fetch 违反 X25 基址纪律）并确认后端 CORS 已具备，修复面收敛为前端 3 处调用点 + 1 个扫描护栏测试。"
         }
       ]
     }
