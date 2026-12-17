@@ -68,8 +68,43 @@ $ govio-cli onboard --remove-datasource x35_probe_mysql
 （本机无 rsync，用 `tar --exclude=assets` 等价执行）；`diff -rq` 校验残留仅 `assets/`（生成物）
 与 `moli-*`（非 govio 仓技能）。
 
-## 5. 未尽事项（诚实报告）
+## 5. 非 DuckDB 真实库端到端实测（wslc 容器，2026-12-17 补证）
 
-- **非 DuckDB 真实库成功路径**未实测（本机无 MySQL/PG/Trino 实例、无 Docker）——见 design.md
-  遗留 1；acceptance 第 1 条该半项待用户提供真实测试库后补证或由用户裁决。
+用户指令：用 wslc 启动 MySQL/PostgreSQL 镜像测试。配方同 govio 仓
+`tests/test_real_import_schema.py`（mysql:8 → 13306、postgres:17 → 15432）；
+**零凭据模式**（MYSQL_ALLOW_EMPTY_PASSWORD / POSTGRES_HOST_AUTH_METHOD=trust，
+回环端口即用即毁），全程无任何口令进入命令/日志/输出。
+
+**链路**：走 PR 分支真实后端代码 `importMetadata`（server/onboarding.ts，tsx 脚本直调，
+cwd 隔离在 /tmp）→ spawn `govio-cli meta import-schema` → 真实容器库 → ladybug 图库。
+fixture：两库各建 `govio_x35` schema（users 2 列 / orders 3 列，ASCII DDL）。
+
+**结果**：
+
+```
+=== MYSQL (3027ms) ===     result: {"ok":true,"data":{"mode":"update"}}
+  进度回调：「从 MySQL 读取元数据... ✓ 元数据已导出... PhysicalTable.csv: 6 行 -> PhysicalTable...」
+=== POSTGRES (2900ms) ===  result: {"ok":true,"data":{"mode":"update"}}
+  进度回调：「从 PostgreSQL 读取元数据... ✓ 元数据已导出: 3 个数据源, 8 张表, 27 个字段...」
+SUMMARY: {"mysql_ok":true,"pg_ok":true}
+```
+
+**图库取证**（govio-cli query）：
+
+```
+Datasource: [{chocolate,duckdb}, {x35_mysql,mysql}, {x35_pg,postgres}]   ← source_type 正确
+OWNS: x35_mysql → 2 表；x35_pg → 2 表
+HAS_COLUMN: x35_mysql.govio_x35.users(2) / orders(3)；x35_pg.govio_x35.users(2) / orders(3)  ← 限定名与列数同 fixture
+```
+
+**测毕全量还原**（逐项验证）：数据源已删（observe info 回到 [chocolate]）；图库用测前
+chocolate-only CSV `meta graph --mode rebuild` 还原（Datasource=chocolate、govio_x35 表零残留、
+校验报告 pass）；容器 stop+remove（wslc list 空）；临时脚本与 /tmp 工件删除，工作树干净。
+
+## 6. 未尽事项（诚实报告）
+
+- ~~非 DuckDB 真实库成功路径未实测~~ → **已闭合**（第 5 节，mysql + postgres 双源）。
+  trino 未测（用户指令范围 mysql/pg；govio 仓 wslc 三库端到端已覆盖 trino）。
+- GUI 浏览器层未点按（端口被运行中实例占用）；后端链路以 importMetadata 直调证据为准，
+  前端仅文案变更。合并后重启实例即可自然验证。
 - verificationBaseline（verify:onboarding 63 → 67）合并验收时由主会话同步。

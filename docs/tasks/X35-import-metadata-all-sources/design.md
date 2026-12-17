@@ -53,10 +53,10 @@ placeholder 给出各类型惯用值（DuckDB=main / PostgreSQL=public / MySQL=�
 
 ## 遗留问题
 
-1. **非 DuckDB 真实库成功路径端到端证据缺失**：本机无 MySQL/PostgreSQL/Trino 实例（3306 是
-   Orca.exe，无 Docker），只实测到 dispatch + 连接失败路径。CLI 侧成功路径证据引自 govio 仓
-   （`tests/test_import_schema_dispatch.py` 737 行 + wslc 三库端到端，commit `67e7b41`）。
-   待用户提供真实测试库（GUI 表单录入凭据）后补一次端到端截图/日志。
+1. ~~**非 DuckDB 真实库成功路径端到端证据缺失**~~ → **已闭合**（2026-12-17 用户指令：
+   wslc 起 mysql:8/postgres:17 镜像实测）：零凭据容器 + PR 分支 importMetadata 直调，
+   双源 ok:true，图库 source_type/OWNS/HAS_COLUMN 取证齐全，测毕全量还原——详见
+   verification.md 第 5 节。trino 未测（指令范围 mysql/pg；govio 仓 wslc 三库端到端已覆盖）。
 2. **`downloadGovioSkills` 已装即跳过、无版本校验**（server/govio-installer.ts:161-190）：
    存量环境 CLI 升到 0.9.1 后 `.agents/skills` 不会自动更新，旧技能文档仍写「仅 DuckDB」，
    聊天路径的 agent 口径会过时。不属 X35 面，建议归口后续条目（skills 版本对齐检测）。
