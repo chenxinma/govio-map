@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roadmap": "docs/ROADMAP.md",
-  "updatedAt": "2026-12-17T22:55:00+08:00",
+  "updatedAt": "2026-12-17T23:20:00+08:00",
   "statusFlow": [
     "pending",
     "in_progress",
@@ -611,6 +611,12 @@
           "at": "2026-12-17T22:35:00+08:00",
           "by": "main-session",
           "note": "实现完成，PR #67 已开待用户合并（分支 feat/x35-import-metadata-all-sources，commit fc9ee54）。变更：importMetadata 解除 DuckDB 门控 + 失败五分类（schema 转述清单先于 not_found 判/version 升级引导/connection 专门分类/classifyDatasourceError 兜底/exec）；MIN_GOVIO_CLI_VERSION 0.9.1；前端文案与 placeholder；verify:onboarding 63→67（实测文案固化为断言样本）。本地门槛全绿：build/lint/verify（13 脚本 + integration 37·517 + UI 13·116）。实测：duckdb 成功路径幂等 E2E exit 0 + 校验 pass；mysql dispatch 走 MySQL 分支（假源测毕已清理）。三件套落 docs/tasks/X35-import-metadata-all-sources/。遗留：非 DuckDB 真实库成功路径待补证（acceptance 半项，用户裁决）；downloadGovioSkills 无版本校验另立条目建议。verificationBaseline（onboarding 63→67）验收时同步。"
+        },
+        {
+          "status": "done",
+          "at": "2026-12-17T23:20:00+08:00",
+          "by": "main-session",
+          "note": "acceptance 第 1 条实测证据闭合（用户指令：wslc 起 mysql/pg 镜像测试）：mysql:8→13306、postgres:17→15432 零凭据容器（empty password/trust，回环即用即毁），走 PR #67 分支 importMetadata 真实链路（tsx 直调、cwd 隔离 /tmp），双源 ok:true（3s 级），图库取证 source_type=mysql/postgres、OWNS 各 2 表、HAS_COLUMN 列数同 fixture、限定名 x35_*.govio_x35.*。测毕全量还原：数据源删除、图库 rebuild 回 chocolate-only（govio_x35 零残留、校验 pass）、容器 stop+remove（wslc list 空）、临时工件清理。证据落 verification.md 第 5 节，design.md 遗留 1 闭合，PR #67 推 6fc50db。trino 未测（指令范围 mysql/pg，govio 仓已覆盖）。待用户合并 PR #67/#68。"
         }
       ]
     },
