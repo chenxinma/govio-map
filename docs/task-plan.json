@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roadmap": "docs/ROADMAP.md",
-  "updatedAt": "2026-12-12T08:00:00+08:00",
+  "updatedAt": "2026-12-17T20:56:00+08:00",
   "statusFlow": [
     "pending",
     "in_progress",
@@ -567,6 +567,38 @@
           "at": "2026-12-05T09:46:40+08:00",
           "by": "main-session",
           "note": "用户裁决关闭（2026-12-05）：暂未收集到更多反馈，X34 就此关闭置 accepted（原待定的 TTFV/SUS 可用性证据随关闭豁免，以 v0.8.0/v0.8.1 发版 + 测试者冷启动实测为凭）；后续收到反馈作为新需求另立条目补入。待下次人工归档批次移入 task-archive.json。"
+        }
+      ]
+    },
+    {
+      "id": "X35",
+      "title": "界面一键导元数据支持全部已配置数据源类型（对齐 govio-cli ≥0.9.1 import-schema 多源能力）",
+      "status": "pending",
+      "kr": null,
+      "dependsOn": [],
+      "note": "背景（用户 2026-12-17 立项）：govio-cli v0.9.1（govio 仓 issue #30 / PR #34，commit 67e7b41）起 `meta import-schema` 支持全部已配置数据源类型（duckdb/mysql/postgres/trino）：`--datasource` 传数据源名，从 config.datasources 解析连接目标，密码进程内解密回填、不进 argv/日志/输出。govio-map 侧一键导入仍按旧版 CLI 门控为仅 DuckDB：① server/onboarding.ts importMetadata 注释与 unsupported 分支（『仅支持 DuckDB』→ 引导走聊天 meta meta）；② src/components/DataSourcesModal.tsx 按钮 title 与面板文案『目前仅 DuckDB 数据源支持一键』、schemas 默认值写死 main；③ src/components/OnboardingWizard.tsx 完成态文案『（DuckDB 数据源）』；④ scripts/verify-onboarding.ts F 组断言固化『非 DuckDB → unsupported 可读引导』；⑤ server/govio-installer.ts MIN_GOVIO_CLI_VERSION=0.8.1 低于多源能力所需 0.9.1。据此解除 GUI 门控，让数据源管理器一键导入覆盖所有已配置数据源类型。",
+      "scope": [
+        "server/onboarding.ts importMetadata：去掉仅 DuckDB 门控与 unsupported 分支，argv 对齐新版 CLI（--datasource 数据源名 + --schemas + --mode）；错误分类改为「数据源不存在 / schema 不存在（转述 CLI 给出的可用 schema 列表）/ 连接失败 / 图库写入失败」等可读引导；对旧版 CLI（<0.9.1）报错保留降级引导文案",
+        "src/components/DataSourcesModal.tsx：按钮/面板文案解除『仅 DuckDB』限定；schemas 输入按数据源类型给合理默认或占位提示（duckdb→main、postgres→public、mysql/trino 以 CLI 实测行为为准），不确定时留空由 CLI 报错回显可用 schema",
+        "src/components/OnboardingWizard.tsx 完成态 next-best-action 文案同步（去『DuckDB 数据源』限定）",
+        "server/govio-installer.ts MIN_GOVIO_CLI_VERSION 0.8.1 → 0.9.1（环境自检自动升级链路回归）；同步 .agents/skills 至新版技能包（AGENTS.md rsync 规程，排除 assets/）",
+        "凭据纪律不变：一键导入仍只传数据源名，密码由 CLI 进程内回填，零进 argv/日志/prompt；verify:secrets-isolation 零回归",
+        "验证：scripts/verify-onboarding.ts F 组断言改造（多源 argv 映射、新错误分类、移除旧 unsupported 断言）+ 至少一次真实非 DuckDB 数据源端到端实测留证；verificationBaseline 同步；build/lint/verify 全绿",
+        "合入 main 走 GitHub PR（CI 绿 → 用户合并）"
+      ],
+      "acceptance": [
+        "数据源管理器中 duckdb/mysql/postgres/trino 各类型已配置数据源均可一键导入元数据到图库，进度回显与校验报告口径同现有 DuckDB 路径（附至少一个真实非 DuckDB 源的端到端实测证据）",
+        "失败路径（数据源不存在/schema 不存在/连接失败）返回可读引导而非异常堆栈，schema 报错转述 CLI 的可用 schema 列表；进度回调脱敏无回归",
+        "凭据零进入 argv/日志/prompt（verify:secrets-isolation 绿）；MIN_GOVIO_CLI_VERSION=0.9.1 且旧版 CLI 环境自检可自动升级",
+        "build/lint/verify 全绿、verificationBaseline 同步、verify 后 git status 干净；三件套落盘 docs/tasks/X35-import-metadata-all-sources/；走 PR 由用户合并"
+      ],
+      "outputDir": "docs/tasks/X35-import-metadata-all-sources/",
+      "history": [
+        {
+          "status": "pending",
+          "at": "2026-12-17T20:56:00+08:00",
+          "by": "main-session",
+          "note": "立项。用户 2026-12-17 指令：新 govio-cli 支持导入元数据时直接指定已配置数据源（v0.9.1 import-schema 多源，govio commit 67e7b41），据此界面元数据一键导入应支持除 DuckDB 外的已配置数据源。主会话已盘点 govio-map 侧 5 处 DuckDB 门控（见 note ①-⑤）。"
         }
       ]
     }
