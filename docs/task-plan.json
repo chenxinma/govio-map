@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roadmap": "docs/ROADMAP.md",
-  "updatedAt": "2026-12-17T21:36:00+08:00",
+  "updatedAt": "2026-12-17T21:50:00+08:00",
   "statusFlow": [
     "pending",
     "in_progress",
@@ -605,7 +605,7 @@
     {
       "id": "X36",
       "title": "BUGFIX：SQL 编辑器/技能列表用相对路径打 API，npx 生产模式下被 SPA fallback 吞掉（POST /api/execute-sql 返回 index.html，不执行）",
-      "status": "done",
+      "status": "accepted",
       "kr": null,
       "dependsOn": [],
       "note": "用户 2026-12-17 实测报告：`npx govio-map` 运行时，界面 SQL 编辑器执行 POST http://localhost:5173/api/execute-sql 返回页面本身（index.html），SQL 未执行。根因：dev 下 Vite(5173) 有 `/api`→5174 代理（vite.config.ts server.proxy），相对路径 fetch 恰好可用；生产 `npx govio-map` 走 server/serve.ts 双端口托管（静态 5173 + 后端 5174，无 /api 代理），静态服务器对未命中文件的请求一律 SPA fallback 返回 index.html 200 —— 相对路径 API 调用全部打空。违反 X25 基址纪律（API 一律 `apiBaseFrom(window.location.origin) ?? ''`，页面端口 +1）的共 3 处：① src/components/Nodes/SQLModal.tsx:64 `fetch('/api/sql-editor-init')`（生产下数据源/DataFrame 列表为空）；② SQLModal.tsx:97 `fetch('/api/execute-sql')`（本次报告主症状）；③ src/components/Chat/ChatInput.tsx:174 `fetch('/api/skills')`（生产下 /skill: 建议项静默为空，catch(()=>{}) 吞掉 JSON 解析错误）。后端 CORS/预检（server/security.ts corsHeadersFor + preflight 204）已覆盖跨源调用，无需后端改动。",
@@ -645,6 +645,12 @@
           "at": "2026-12-17T21:36:00+08:00",
           "by": "main-session",
           "note": "PR #66 首轮评审（结论「可合，2 低 + 3 信息」）处置完毕并推 b91e028：L1 护栏改整文件 matchAll（多行 fetch 形态命中 + 自测例，integration 37·516→37·517）；L2 覆盖面声明落测试头注释与 BUGFIX 文档；I1 钉住断言引号不敏感；I2 vite /api 代理注明死配置；I3 三项归口新立 X37。本地 build/lint/verify 复跑全绿。PR 已评论处置清单，待用户合并；verificationBaseline 目标计数更新为 36·513 → 37·517。"
+        },
+        {
+          "status": "accepted",
+          "at": "2026-12-17T21:50:00+08:00",
+          "by": "main-session",
+          "note": "验收通过（PR #66 用户合并，merge commit 4b94349）。独立复跑合并态 main：build ✅ lint ✅（0 errors，1 既有 warning）verify ✅ 13 脚本 + integration 37·517 + UI 13·116，verify 后 git status 干净；断言变化与 PR 新增吻合（+1 文件/+4 例）。抽查：SQLModal.tsx:66/100 与 ChatInput.tsx:177 均已钉 apiBaseFrom 惯用法，src/ 相对路径 fetch(/api…) 零残留（仅豁免 share-link.ts 文档反例）。生产形态后端冒烟（用户运行中实例 5174）：GET /api/skills → 200 JSON；POST /api/execute-sql 空 body → 400 可读 JSON（端点活、非 HTML），即修复后前端的指向行为。verificationBaseline 已同步 37·517。遗留三项（serve.ts 405 加固、port+1 手写推导收口、vite 死代理移除评估）归口 X37。"
         }
       ]
     },
@@ -739,9 +745,9 @@
     "x32-publish-verify-split": "https://github.com/chenxinma/govio-map/pull/56"
   },
   "verificationBaseline": {
-    "updatedAt": "2026-12-12T08:00:00+08:00",
+    "updatedAt": "2026-12-17T21:50:00+08:00",
     "source": "唯一事实源：CI 断言数看板（.github/workflows/scripts/assertion-dashboard.mjs）从这里读基线，脚本内不再硬编码数字（X23，解 X16 design.md 遗留 1）。",
-    "note": "数字口径 = Windows 全量（npm run verify 全跑）。ubuntu 上 verify:cwd 的 caseDrift 闸门固定 SKIP 7 项，由 platformSkip 显式建模，不得把 SKIP 报成漂移。合并了改变断言数的 PR 后必须同步更新本对象（看板只 warn 不红，但漂移告警会污染 annotations）。 最近一次同步：X26 + PR #50（2026-11-17，合并态 main 62c46bc 独立复跑：脚本 671 逐项不变；vitest 30·452 → 33·476，其中 X26 贡献 +1 文件/+17 例（cors-preflight，30·452→31·469），PR #50「模型/思考档链路」贡献 +2 文件/+7 例（pending-ack 与 model-select）；UI 9·84 → 10·87，全部来自 PR #50 的 model-select.test.tsx。 同步（2026-11-28，X34 P3，feat/x34-onboarding-gui 全跑）：新增 verify:secrets-isolation（149）与 verify:onboarding（55）两项脚本断言，脚本合计 671 → **875**；vitest 计数随 X34 P2 上调：integration 34·495 → **35·500**、UI 11·98 → **12·103**（onboarding-wizard / settings 等向导用例）。注意 verify:integration = 裸 vitest run，其文件/用例数**包含** tests/ui。PR #50 由用户的另一条交互会话直接实现并合并，task-plan 内暂无对应任务条目，仅有 docs/tasks/BUGFIX-model-thinking-sync.md。） 同步（2026-11-25，合并态 main 21a6138 独立复跑）：PR #52（X30 小地图点击跳转）贡献 +1 UI 文件/+8 例；PR #53（X27 整包校验和）贡献 +11 例（其中 3 例落在 tests/ui）⇒ integration 33·476 → **34·495**、UI 10·87 → **11·98**；脚本断言 671 逐项不变（92/71/119/148/39/54/77/13 + 58）。PR #54（X31 workflow）与 #55（X29 升版）不改断言。 同步（2026-12-12，v0.8.4 发版，合并态 main f7da111 独立复跑：77/77 断言、全 vitest 36·513、UI 13·116）：PR #62/#64 新增 tests/ui/preview-table.test.tsx（+1 文件/+13 例，含复核补 2 例）⇒ integration 35·500 → 36·513、UI 12·103 → 13·116；脚本断言 883 不变。",
+    "note": "数字口径 = Windows 全量（npm run verify 全跑）。ubuntu 上 verify:cwd 的 caseDrift 闸门固定 SKIP 7 项，由 platformSkip 显式建模，不得把 SKIP 报成漂移。合并了改变断言数的 PR 后必须同步更新本对象（看板只 warn 不红，但漂移告警会污染 annotations）。 最近一次同步：X26 + PR #50（2026-11-17，合并态 main 62c46bc 独立复跑：脚本 671 逐项不变；vitest 30·452 → 33·476，其中 X26 贡献 +1 文件/+17 例（cors-preflight，30·452→31·469），PR #50「模型/思考档链路」贡献 +2 文件/+7 例（pending-ack 与 model-select）；UI 9·84 → 10·87，全部来自 PR #50 的 model-select.test.tsx。 同步（2026-11-28，X34 P3，feat/x34-onboarding-gui 全跑）：新增 verify:secrets-isolation（149）与 verify:onboarding（55）两项脚本断言，脚本合计 671 → **875**；vitest 计数随 X34 P2 上调：integration 34·495 → **35·500**、UI 11·98 → **12·103**（onboarding-wizard / settings 等向导用例）。注意 verify:integration = 裸 vitest run，其文件/用例数**包含** tests/ui。PR #50 由用户的另一条交互会话直接实现并合并，task-plan 内暂无对应任务条目，仅有 docs/tasks/BUGFIX-model-thinking-sync.md。） 同步（2026-11-25，合并态 main 21a6138 独立复跑）：PR #52（X30 小地图点击跳转）贡献 +1 UI 文件/+8 例；PR #53（X27 整包校验和）贡献 +11 例（其中 3 例落在 tests/ui）⇒ integration 33·476 → **34·495**、UI 10·87 → **11·98**；脚本断言 671 逐项不变（92/71/119/148/39/54/77/13 + 58）。PR #54（X31 workflow）与 #55（X29 升版）不改断言。 同步（2026-12-12，v0.8.4 发版，合并态 main f7da111 独立复跑：77/77 断言、全 vitest 36·513、UI 13·116）：PR #62/#64 新增 tests/ui/preview-table.test.tsx（+1 文件/+13 例，含复核补 2 例）⇒ integration 35·500 → 36·513、UI 12·103 → 13·116；脚本断言 883 不变。 同步（2026-12-17，X36/PR #66 合并态 main 4b94349 独立复跑）：新增 tests/integration/api-base-discipline.test.ts（API 基址纪律静态扫描护栏，+1 文件/+4 例，含评审 L1 多行形态自测）⇒ integration 36·513 → **37·517**；脚本断言 883 逐项不变；UI 13·116 不变。",
     "scripts": {
       "verify:manifest": 92,
       "verify:rerun": 71,
@@ -763,8 +769,8 @@
     },
     "vitest": {
       "verify:integration": {
-        "files": 36,
-        "tests": 513
+        "files": 37,
+        "tests": 517
       },
       "verify:ui": {
         "files": 13,
