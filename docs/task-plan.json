@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roadmap": "docs/ROADMAP.md",
-  "updatedAt": "2026-12-17T23:20:00+08:00",
+  "updatedAt": "2026-12-17T23:40:00+08:00",
   "statusFlow": [
     "pending",
     "in_progress",
@@ -573,7 +573,7 @@
     {
       "id": "X35",
       "title": "界面一键导元数据支持全部已配置数据源类型（对齐 govio-cli ≥0.9.1 import-schema 多源能力）",
-      "status": "done",
+      "status": "accepted",
       "kr": null,
       "dependsOn": [],
       "note": "背景（用户 2026-12-17 立项）：govio-cli v0.9.1（govio 仓 issue #30 / PR #34，commit 67e7b41）起 `meta import-schema` 支持全部已配置数据源类型（duckdb/mysql/postgres/trino）：`--datasource` 传数据源名，从 config.datasources 解析连接目标，密码进程内解密回填、不进 argv/日志/输出。govio-map 侧一键导入仍按旧版 CLI 门控为仅 DuckDB：① server/onboarding.ts importMetadata 注释与 unsupported 分支（『仅支持 DuckDB』→ 引导走聊天 meta meta）；② src/components/DataSourcesModal.tsx 按钮 title 与面板文案『目前仅 DuckDB 数据源支持一键』、schemas 默认值写死 main；③ src/components/OnboardingWizard.tsx 完成态文案『（DuckDB 数据源）』；④ scripts/verify-onboarding.ts F 组断言固化『非 DuckDB → unsupported 可读引导』；⑤ server/govio-installer.ts MIN_GOVIO_CLI_VERSION=0.8.1 低于多源能力所需 0.9.1。据此解除 GUI 门控，让数据源管理器一键导入覆盖所有已配置数据源类型。",
@@ -617,6 +617,12 @@
           "at": "2026-12-17T23:20:00+08:00",
           "by": "main-session",
           "note": "acceptance 第 1 条实测证据闭合（用户指令：wslc 起 mysql/pg 镜像测试）：mysql:8→13306、postgres:17→15432 零凭据容器（empty password/trust，回环即用即毁），走 PR #67 分支 importMetadata 真实链路（tsx 直调、cwd 隔离 /tmp），双源 ok:true（3s 级），图库取证 source_type=mysql/postgres、OWNS 各 2 表、HAS_COLUMN 列数同 fixture、限定名 x35_*.govio_x35.*。测毕全量还原：数据源删除、图库 rebuild 回 chocolate-only（govio_x35 零残留、校验 pass）、容器 stop+remove（wslc list 空）、临时工件清理。证据落 verification.md 第 5 节，design.md 遗留 1 闭合，PR #67 推 6fc50db。trino 未测（指令范围 mysql/pg，govio 仓已覆盖）。待用户合并 PR #67/#68。"
+        },
+        {
+          "status": "accepted",
+          "at": "2026-12-17T23:40:00+08:00",
+          "by": "main-session",
+          "note": "验收通过（PR #67 用户合并，merge commit 5dd2382）。合并态 main 独立复跑：build ✅ lint ✅（0 errors）verify ✅——onboarding 67/67、secrets-isolation 149/149、prompt-injection 58/58、integration 38·528、UI 13·116，工作树干净。抽查：MIN_GOVIO_CLI_VERSION=0.9.1、importMetadata schema 分类先于 not_found（实测文案钉住）、DataSourcesModal/OnboardingWizard 文案归位。acceptance 第 1 条实测证据经 wslc mysql/pg 双源 E2E 闭合（history 2026-12-17T23:20）。verificationBaseline 已同步（883→887）。遗留：trino 未测（govio 仓已覆盖）；downloadGovioSkills 无版本校验建议另立条目（design 遗留 2）。"
         }
       ]
     },
@@ -675,7 +681,7 @@
     {
       "id": "X37",
       "title": "生产托管与 API 基址加固：serve.ts 非 GET 未命中返回 405/404（SPA fallback 不再伪装成功）+ 手写 port+1 推导收口 apiBaseFrom + vite /api 死代理移除评估",
-      "status": "done",
+      "status": "accepted",
       "kr": null,
       "dependsOn": [
         "X36"
@@ -712,6 +718,12 @@
           "at": "2026-12-17T22:55:00+08:00",
           "by": "main-session",
           "note": "实现完成，PR #68 已开待用户合并（分支 feat/x37-serve-hosting-hardening，commit 464cb8d，与 X35/PR #67 文件零重叠可独立合并）。变更：① serve.ts 抽出 server/static-server.ts（createStaticHandler 工厂），/api 未命中 404 JSON、非 GET 未命中 405+Allow、SPA fallback 只留 GET、穿越 guard 逐字保留；② 手写 port+1 五处收口（canvas-store rerun/preview、export-report apiBase() → apiBaseFrom；useChat /ws、canvas-service /canvas → 新增 wsBaseFrom），src/ 内 location.port 零残留（discipline 护栏新断言钉住）；③ vite /api 死代理移除（X36 后零消费者）。本地门槛全绿：build/lint/verify，integration 37·517→38·528（+static-server 7 例含 X36 确切形态 POST /api→404 JSON、+discipline 1、+wsBaseFrom 3），verify:rerun 71/71（mock 补 origin），UI 13·116 零改动。三件套落 docs/tasks/X37-serve-hosting-hardening/。未尽：dev 真机冒烟因 5173/5174 被用户运行中 npx 实例占用未跑（design 遗留 1，合并后重启即自然验证）。verificationBaseline（883→887、37·517→38·528）待与 PR #67 合并后统一同步。"
+        },
+        {
+          "status": "accepted",
+          "at": "2026-12-17T23:40:00+08:00",
+          "by": "main-session",
+          "note": "验收通过（PR #68 用户合并，merge commit 413a0a8）。合并态 main 独立复跑全绿（同 X35 验收记录，integration 38·528 含 static-server 7 例）。抽查：static-server.ts /api→404 JSON(api_not_here)、非 GET 未命中→405+Allow、SPA fallback 只留 GET；src/ 内 location.port 零残留（rg 复核）；wsBaseFrom 收口 useChat/canvas-service；vite /api 死代理已移除。verificationBaseline 已同步（37·517→38·528）。dev 真机冒烟（design 遗留 1）随用户重启实例自然验证。"
         }
       ]
     }
@@ -775,9 +787,9 @@
     "x32-publish-verify-split": "https://github.com/chenxinma/govio-map/pull/56"
   },
   "verificationBaseline": {
-    "updatedAt": "2026-12-17T21:50:00+08:00",
+    "updatedAt": "2026-12-17T23:40:00+08:00",
     "source": "唯一事实源：CI 断言数看板（.github/workflows/scripts/assertion-dashboard.mjs）从这里读基线，脚本内不再硬编码数字（X23，解 X16 design.md 遗留 1）。",
-    "note": "数字口径 = Windows 全量（npm run verify 全跑）。ubuntu 上 verify:cwd 的 caseDrift 闸门固定 SKIP 7 项，由 platformSkip 显式建模，不得把 SKIP 报成漂移。合并了改变断言数的 PR 后必须同步更新本对象（看板只 warn 不红，但漂移告警会污染 annotations）。 最近一次同步：X26 + PR #50（2026-11-17，合并态 main 62c46bc 独立复跑：脚本 671 逐项不变；vitest 30·452 → 33·476，其中 X26 贡献 +1 文件/+17 例（cors-preflight，30·452→31·469），PR #50「模型/思考档链路」贡献 +2 文件/+7 例（pending-ack 与 model-select）；UI 9·84 → 10·87，全部来自 PR #50 的 model-select.test.tsx。 同步（2026-11-28，X34 P3，feat/x34-onboarding-gui 全跑）：新增 verify:secrets-isolation（149）与 verify:onboarding（55）两项脚本断言，脚本合计 671 → **875**；vitest 计数随 X34 P2 上调：integration 34·495 → **35·500**、UI 11·98 → **12·103**（onboarding-wizard / settings 等向导用例）。注意 verify:integration = 裸 vitest run，其文件/用例数**包含** tests/ui。PR #50 由用户的另一条交互会话直接实现并合并，task-plan 内暂无对应任务条目，仅有 docs/tasks/BUGFIX-model-thinking-sync.md。） 同步（2026-11-25，合并态 main 21a6138 独立复跑）：PR #52（X30 小地图点击跳转）贡献 +1 UI 文件/+8 例；PR #53（X27 整包校验和）贡献 +11 例（其中 3 例落在 tests/ui）⇒ integration 33·476 → **34·495**、UI 10·87 → **11·98**；脚本断言 671 逐项不变（92/71/119/148/39/54/77/13 + 58）。PR #54（X31 workflow）与 #55（X29 升版）不改断言。 同步（2026-12-12，v0.8.4 发版，合并态 main f7da111 独立复跑：77/77 断言、全 vitest 36·513、UI 13·116）：PR #62/#64 新增 tests/ui/preview-table.test.tsx（+1 文件/+13 例，含复核补 2 例）⇒ integration 35·500 → 36·513、UI 12·103 → 13·116；脚本断言 883 不变。 同步（2026-12-17，X36/PR #66 合并态 main 4b94349 独立复跑）：新增 tests/integration/api-base-discipline.test.ts（API 基址纪律静态扫描护栏，+1 文件/+4 例，含评审 L1 多行形态自测）⇒ integration 36·513 → **37·517**；脚本断言 883 逐项不变；UI 13·116 不变。",
+    "note": "数字口径 = Windows 全量（npm run verify 全跑）。ubuntu 上 verify:cwd 的 caseDrift 闸门固定 SKIP 7 项，由 platformSkip 显式建模，不得把 SKIP 报成漂移。合并了改变断言数的 PR 后必须同步更新本对象（看板只 warn 不红，但漂移告警会污染 annotations）。 最近一次同步：X26 + PR #50（2026-11-17，合并态 main 62c46bc 独立复跑：脚本 671 逐项不变；vitest 30·452 → 33·476，其中 X26 贡献 +1 文件/+17 例（cors-preflight，30·452→31·469），PR #50「模型/思考档链路」贡献 +2 文件/+7 例（pending-ack 与 model-select）；UI 9·84 → 10·87，全部来自 PR #50 的 model-select.test.tsx。 同步（2026-11-28，X34 P3，feat/x34-onboarding-gui 全跑）：新增 verify:secrets-isolation（149）与 verify:onboarding（55）两项脚本断言，脚本合计 671 → **875**；vitest 计数随 X34 P2 上调：integration 34·495 → **35·500**、UI 11·98 → **12·103**（onboarding-wizard / settings 等向导用例）。注意 verify:integration = 裸 vitest run，其文件/用例数**包含** tests/ui。PR #50 由用户的另一条交互会话直接实现并合并，task-plan 内暂无对应任务条目，仅有 docs/tasks/BUGFIX-model-thinking-sync.md。） 同步（2026-11-25，合并态 main 21a6138 独立复跑）：PR #52（X30 小地图点击跳转）贡献 +1 UI 文件/+8 例；PR #53（X27 整包校验和）贡献 +11 例（其中 3 例落在 tests/ui）⇒ integration 33·476 → **34·495**、UI 10·87 → **11·98**；脚本断言 671 逐项不变（92/71/119/148/39/54/77/13 + 58）。PR #54（X31 workflow）与 #55（X29 升版）不改断言。 同步（2026-12-12，v0.8.4 发版，合并态 main f7da111 独立复跑：77/77 断言、全 vitest 36·513、UI 13·116）：PR #62/#64 新增 tests/ui/preview-table.test.tsx（+1 文件/+13 例，含复核补 2 例）⇒ integration 35·500 → 36·513、UI 12·103 → 13·116；脚本断言 883 不变。 同步（2026-12-17，X36/PR #66 合并态 main 4b94349 独立复跑）：新增 tests/integration/api-base-discipline.test.ts（API 基址纪律静态扫描护栏，+1 文件/+4 例，含评审 L1 多行形态自测）⇒ integration 36·513 → **37·517**；脚本断言 883 逐项不变；UI 13·116 不变。 同步（2026-12-17，X35/PR #67 + X37/PR #68 合并态 main 413a0a8 独立复跑）：X35 改 verify-onboarding F 组（非 DuckDB 门控断言 → 全源分发五分类，63→67）⇒ 脚本合计 883 → **887**；X37 新增 static-server.test.ts（7 例）+ api-base-discipline location.port 零残留（1 例）+ share-link wsBaseFrom（3 例）⇒ integration 37·517 → **38·528**；UI 13·116 不变（jsdom 3000→3001 推导与原手写 port+1 等价，零改动通过）。",
     "scripts": {
       "verify:manifest": 92,
       "verify:rerun": 71,
@@ -789,9 +801,9 @@
       "verify:cwd": 13,
       "verify:prompt-injection": 58,
       "verify:secrets-isolation": 149,
-      "verify:onboarding": 63
+      "verify:onboarding": 67
     },
-    "scriptTotalWindows": 883,
+    "scriptTotalWindows": 887,
     "platformSkip": {
       "linux": {
         "verify:cwd": 7
@@ -799,8 +811,8 @@
     },
     "vitest": {
       "verify:integration": {
-        "files": 37,
-        "tests": 517
+        "files": 38,
+        "tests": 528
       },
       "verify:ui": {
         "files": 13,
