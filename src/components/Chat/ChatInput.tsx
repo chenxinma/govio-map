@@ -5,6 +5,7 @@ import { useCommands } from "../../commands/useCommands";
 import { filterCommands, parseSlashCommand } from "../../commands/registry";
 import CommandSuggestion from "../../commands/CommandSuggestion";
 import type { SlashCommand, CommandContext } from "../../commands/types";
+import { apiBaseFrom } from "../../utils/share-link";
 
 const NODE_ICONS: Record<NodeType, typeof Database> = {
   sourceTable: Database,
@@ -171,7 +172,9 @@ export default function ChatInput({
   // pi 已加载的 skill，作为 /skill:name 建议项展示（session.prompt 原生展开该语法）
   const [skillCommands, setSkillCommands] = useState<SlashCommand[]>([]);
   useEffect(() => {
-    fetch("/api/skills")
+    // X25/X36 基址纪律：相对路径在生产双端口托管（serve.ts 静态 5173 + 后端 5174）下
+    // 会被 SPA fallback 成 index.html，/skill: 建议项静默为空。
+    fetch(`${apiBaseFrom(window.location.origin) ?? ""}/api/skills`)
       .then((r) => r.json())
       .then((d: { skills?: { name: string; description: string }[] }) =>
         setSkillCommands(
