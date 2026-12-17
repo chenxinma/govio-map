@@ -8,6 +8,7 @@ import { oneDark } from '@codemirror/theme-one-dark';
 import { format } from 'sql-formatter';
 import { useCanvasStore } from '../../store/canvas-store';
 import { getCompletionSources, createSQLCompletion } from './sql-completions';
+import { apiBaseFrom } from '../../utils/share-link';
 
 interface Props {
   sql: string;
@@ -60,8 +61,10 @@ export default function SQLModal({ sql: initialSql, title, onSave, onClose, onEx
   useEffect(() => {
     console.log('[SQLModal] useEffect running...');
     const controller = new AbortController();
-    
-    fetch('/api/sql-editor-init', { signal: controller.signal })
+    // X25/X36 基址纪律：API 一律 apiBaseFrom(页面 origin)（dev/生产 = 端口 +1），
+    // 相对路径在生产双端口托管下会被静态服务器 SPA fallback 成 index.html。
+    const apiBase = apiBaseFrom(window.location.origin) ?? '';
+    fetch(`${apiBase}/api/sql-editor-init`, { signal: controller.signal })
       .then((res) => {
         console.log('[SQLModal] Response received, status:', res.status);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -94,7 +97,8 @@ export default function SQLModal({ sql: initialSql, title, onSave, onClose, onEx
     setExecuteResult(null);
 
     try {
-      const res = await fetch('/api/execute-sql', {
+      const apiBase = apiBaseFrom(window.location.origin) ?? '';
+      const res = await fetch(`${apiBase}/api/execute-sql`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
