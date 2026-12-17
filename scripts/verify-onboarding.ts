@@ -9,7 +9,8 @@
  *  2. 可恢复：exitCode≠0 / timedOut → 结构化 {ok:false, error, errorKind, hint}，重试路径可用
  *  3. status 解析各形态（cli 未装 / 未初始化 / 已初始化 / 多数据源 / 非 JSON）
  *  4. 错误分类纯函数样本：auth/host/port/dns/timeout/other 各至少 1 正样本
- *  5. importMetadata 非 DuckDB → 可读引导（不是异常堆栈）；进度回调脱敏
+ *  5. importMetadata 全源分发（X35：不再按类型门控）：旧 CLI 文案→version 升级引导、
+ *     schema 错误转述可导入清单、连接失败复用分类、进度回调脱敏
  *  6. removeDatasource 走无秘密 argv；resolveGovioPython 解析与 fallback
  *
  * 全部经 `ExecFn` 假 exec 注入（不需要真 govio-cli/uv；CI 无 govio 环境）。
@@ -354,26 +355,74 @@ for (const [message, kind, excClass] of CLASSIFY_SAMPLES) {
     !authRes.ok && authRes.errorKind === "auth" && (authRes.hint ?? "").includes("密码"));
 }
 
-// ── F. importMetadata：非 DuckDB 可读引导 + 进度脱敏 ────────────────────────
+// ── F. importMetadata：全源分发（X35）+ 错误分类 + 进度脱敏 ──────────────────────
 
-console.log("\n[F] importMetadata（非 DuckDB 可读引导、argv 映射、进度脱敏）");
+console.log("\n[F] importMetadata（全源分发、错误分类、argv 映射、进度脱敏）");
 
 {
+  // 旧版 CLI（<0.9.1）的类型门控文案：不再让用户换聊天路径，而是给升级引导
   const { exec } = fakeExec(() => ({
     exitCode: 1,
     stdout: "",
     stderr: "Traceback (most recent call last):\n  File ...\n错误: 数据源 'mysql_x' 不是 duckdb://，一键导元数据仅支持 DuckDB",
   }));
   const res = await importMetadata({ datasource: "mysql_x", schemas: "main" }, undefined, exec);
-  check("非 DuckDB → errorKind=unsupported + 可读引导（不是异常堆栈）",
-    !res.ok && res.errorKind === "unsupported" && res.error.includes("仅支持 DuckDB")
-      && (res.hint ?? "").includes("聊天") && !res.error.includes("Traceback") && !(res.hint ?? "").includes("Traceback"));
+  check("旧 CLI 门控文案 → errorKind=version + 升级引导（不是异常堆栈）",
+    !res.ok && res.errorKind === "version" && res.error.includes("0.9.1")
+      && (res.hint ?? "").includes("升级") && !res.error.includes("Traceback") && !(res.hint ?? "").includes("Traceback"));
 }
 
 {
-  const { exec } = fakeExec(() => ({ exitCode: 1, stdout: "", stderr: "错误: 数据源 'ghost' 不存在" }));
+  // X35 核心：非 DuckDB 源名不再被门控，argv 映射与任意类型一致
+  const { exec, calls } = fakeExec();
+  const res = await importMetadata({ datasource: "mysql_orders", schemas: "shop" }, undefined, exec);
+  check("mysql 源名走同款 argv 映射（无类型门控，X35）",
+    res.ok && JSON.stringify(calls[0].args) === JSON.stringify(
+      ["meta", "import-schema", "--datasource", "mysql_orders", "--schemas", "shop", "--mode", "update"]),
+    JSON.stringify(calls[0]?.args));
+}
+
+{
+  // schema 不存在/为空：0.9.1 实测文案自带可导入清单，必须原样转述（样本取自真实 stderr）
+  const { exec } = fakeExec(() => ({
+    exitCode: 1,
+    stdout: "",
+    stderr: "❌ 未发现任何表: schema [nope_schema] 在元数据源中不存在或为空（未写入任何 CSV）\n   D:/x/chocolate.db 可导入的 schema: chocolate(4 张表)、main(0 张表)\n   请确认 --schemas 后重试",
+  }));
+  const res = await importMetadata({ datasource: "chocolate", schemas: "nope_schema" }, undefined, exec);
+  check("schema 错误 → errorKind=schema + 原样转述可导入清单（不被 not_found 吞掉）",
+    !res.ok && res.errorKind === "schema" && res.error.includes("可导入的 schema")
+      && res.error.includes("chocolate(4 张表)") && (res.hint ?? "").includes("修正"));
+}
+
+{
+  // 连接失败（CLI 0.9.1 包装形态，样本取自真实实测 stderr）→ connection 专门分类
+  const { exec } = fakeExec(() => ({
+    exitCode: 1,
+    stdout: "",
+    stderr: "❌ 读取元数据失败: 数据源 'x35_probe_mysql'（mysql+pymysql://root@127.0.0.1:3306/test）（InternalError）；请检查网络/账号配置",
+  }));
+  const res = await importMetadata({ datasource: "x35_probe_mysql", schemas: "test" }, undefined, exec);
+  check("连接失败（CLI 包装文案，实测样本）→ errorKind=connection + 测试连接指引",
+    !res.ok && res.errorKind === "connection" && (res.hint ?? "").includes("测试连接"));
+}
+
+{
+  // 连接失败（裸 sqlalchemy 异常形态）：复用 classifyDatasourceError + CONNECTION_HINTS
+  const { exec } = fakeExec(() => ({
+    exitCode: 1,
+    stdout: "",
+    stderr: "❌ 连接数据源失败: (pymysql.err.OperationalError) (1045, \"Access denied for user 'root'@'localhost'\")",
+  }));
+  const res = await importMetadata({ datasource: "mysql_orders", schemas: "shop" }, undefined, exec);
+  check("连接失败（auth）→ 复用分类 errorKind=auth + 密码/账号指引",
+    !res.ok && res.errorKind === "auth" && (res.hint ?? "").includes("密码"));
+}
+
+{
+  const { exec } = fakeExec(() => ({ exitCode: 1, stdout: "", stderr: "❌ 数据源 'ghost' 不存在（已配置: chocolate），请先用 onboard --add-datasource 配置" }));
   const res = await importMetadata({ datasource: "ghost", schemas: "main" }, undefined, exec);
-  check("数据源不存在 → not_found + 指引先添加数据源",
+  check("数据源不存在（0.9.1 实测文案）→ not_found + 指引先添加数据源",
     !res.ok && res.errorKind === "not_found" && (res.hint ?? "").includes("数据源管理器"));
 }
 

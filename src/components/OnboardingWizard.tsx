@@ -549,7 +549,7 @@ export default function OnboardingWizard({ onClose }: OnboardingWizardProps) {
               <div className="border border-border-subtle rounded-md p-3 space-y-2">
                 <div className="text-xs text-text-muted">接下来（按顺序体验完整价值）</div>
                 <div className="flex items-center gap-2 text-xs text-text-secondary">
-                  <Database size={13} className="text-brand" /> 1. 在数据源管理器里一键导入元数据（DuckDB 数据源）
+                  <Database size={13} className="text-brand" /> 1. 在数据源管理器里一键导入元数据（支持全部已配置数据源类型）
                 </div>
                 <div className="flex items-center gap-2 text-xs text-text-secondary">
                   <Rocket size={13} className="text-brand" /> 2. 回到聊天框，问第一个数据问题
