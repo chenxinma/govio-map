@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roadmap": "docs/ROADMAP.md",
-  "updatedAt": "2026-12-17T22:35:00+08:00",
+  "updatedAt": "2026-12-17T22:55:00+08:00",
   "statusFlow": [
     "pending",
     "in_progress",
@@ -669,7 +669,7 @@
     {
       "id": "X37",
       "title": "生产托管与 API 基址加固：serve.ts 非 GET 未命中返回 405/404（SPA fallback 不再伪装成功）+ 手写 port+1 推导收口 apiBaseFrom + vite /api 死代理移除评估",
-      "status": "pending",
+      "status": "done",
       "kr": null,
       "dependsOn": [
         "X36"
@@ -694,6 +694,18 @@
           "at": "2026-12-17T21:36:00+08:00",
           "by": "main-session",
           "note": "立项。X36/PR #66 评审信息项 I2/I3 归口：serve.ts 405 加固（评审建议尽早做）、port+1 手写推导收口 apiBaseFrom、vite /api 死代理移除评估。依赖 X36 合并。"
+        },
+        {
+          "status": "in_progress",
+          "at": "2026-12-17T21:50:00+08:00",
+          "by": "main-session",
+          "note": "主会话亲自实现（用户指令：X35/X37 分别实现提交 PR，合并后升版 0.8.5）。盘点发现手写「端口+1」推导共 5 处（scope 原列 3 处 HTTP + useChat/canvas-service 2 处 WS），WS 同款语义分叉（无端口 → NaN）一并收口：share-link.ts 新增 wsBaseFrom。"
+        },
+        {
+          "status": "done",
+          "at": "2026-12-17T22:55:00+08:00",
+          "by": "main-session",
+          "note": "实现完成，PR #68 已开待用户合并（分支 feat/x37-serve-hosting-hardening，commit 464cb8d，与 X35/PR #67 文件零重叠可独立合并）。变更：① serve.ts 抽出 server/static-server.ts（createStaticHandler 工厂），/api 未命中 404 JSON、非 GET 未命中 405+Allow、SPA fallback 只留 GET、穿越 guard 逐字保留；② 手写 port+1 五处收口（canvas-store rerun/preview、export-report apiBase() → apiBaseFrom；useChat /ws、canvas-service /canvas → 新增 wsBaseFrom），src/ 内 location.port 零残留（discipline 护栏新断言钉住）；③ vite /api 死代理移除（X36 后零消费者）。本地门槛全绿：build/lint/verify，integration 37·517→38·528（+static-server 7 例含 X36 确切形态 POST /api→404 JSON、+discipline 1、+wsBaseFrom 3），verify:rerun 71/71（mock 补 origin），UI 13·116 零改动。三件套落 docs/tasks/X37-serve-hosting-hardening/。未尽：dev 真机冒烟因 5173/5174 被用户运行中 npx 实例占用未跑（design 遗留 1，合并后重启即自然验证）。verificationBaseline（883→887、37·517→38·528）待与 PR #67 合并后统一同步。"
         }
       ]
     }
