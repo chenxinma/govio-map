@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roadmap": "docs/ROADMAP.md",
-  "updatedAt": "2026-12-18T23:55:00+08:00",
+  "updatedAt": "2026-12-19T00:10:00+08:00",
   "statusFlow": [
     "pending",
     "in_progress",
@@ -798,6 +798,12 @@
           "at": "2026-12-18T23:55:00+08:00",
           "by": "main-session",
           "note": "冒烟后续修（同分支 feat/x38-lineage-index，PR #70 追加提交）：用户反馈 report 双上游 label 只连一条 → 取证确认 comp_no_party_dedup 从未加载成画布节点（全仓 canvas sidecar 零命中），单边属正确行为；补 ReportNode「·未在画布」提示 + 修 SQL 编辑器路径（onExecuteSuccess 带 SQL、updateNodeData 补建证据边并继承 dismissed、移除手搓 edge）、修正则兜底误把 read_csv(...) 当表名、/api/execute-sql 改服务端 parser 下发 sqlRefs。复跑：vitest 41·569、UI 14·118、脚本 887 不变。"
+        },
+        {
+          "status": "done",
+          "at": "2026-12-19T00:10:00+08:00",
+          "by": "main-session",
+          "note": "用户确认冒烟通过（report 双上游单边已解释 + 提示已上线，SQL 编辑器 F4 路径已修）。代码已在 feat/x38-lineage-index 提交并推送（e768bd2 + c2d1f72），PR #70 MERGEABLE 待用户合并；本机 AGENTS.md 改动按用户要求未提交。合并后按验收协议置 accepted 并同步基线。"
         }
       ]
     }
