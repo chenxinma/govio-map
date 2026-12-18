@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roadmap": "docs/ROADMAP.md",
-  "updatedAt": "2026-12-18T00:15:00+08:00",
+  "updatedAt": "2026-12-18T23:35:00+08:00",
   "statusFlow": [
     "pending",
     "in_progress",
@@ -726,6 +726,74 @@
           "note": "验收通过（PR #68 用户合并，merge commit 413a0a8）。合并态 main 独立复跑全绿（同 X35 验收记录，integration 38·528 含 static-server 7 例）。抽查：static-server.ts /api→404 JSON(api_not_here)、非 GET 未命中→405+Allow、SPA fallback 只留 GET；src/ 内 location.port 零残留（rg 复核）；wsBaseFrom 收口 useChat/canvas-service；vite /api 死代理已移除。verificationBaseline 已同步（37·517→38·528）。dev 真机冒烟（design 遗留 1）随用户重启实例自然验证。"
         }
       ]
+    },
+    {
+      "id": "X38",
+      "title": "dataFrame 血缘索引表与有向加工流向标定：df→df / df→chart / df→report 三条家族，唯一命中建边，禁止传递关联（紫虚线零改动）",
+      "status": "done",
+      "kr": null,
+      "dependsOn": [
+        "X10",
+        "X17",
+        "X21"
+      ],
+      "note": "来源：用户 2026-12-18 需求讨论。范围经两轮收窄后定稿：① 不靠 LLM tool call 找关联；② 只标数据加工流向、不过度关联；③ 节点生成时同步维护索引表供新节点搜索标定；④ 边显式登记，避免 A-B 后 C 关联 B 时连带出 A 的传递；⑤ 紫虚线（semantic）本期零改动，只重构绿色数据血缘边；⑥ sourceTable→dataFrame 已有通路不重复实现，专注 df→df / df→chart / df→report。设计见 docs/tasks/X38-lineage-index/design.md。实证缺口：chart 事件压根不带 sourceRefs（govio-canvas.ts:783-787）→ df→chart 完全无连线；df→df 依赖 --memory stdout 的 source_tables 与 label 全等（\b 正则漏配 + 摘要管道丢字段）；df→report 依赖 compare/explore 标签逐字相等。",
+      "scope": [
+        "新增 src/utils/sql-refs.ts：从 manifest.sql 抽标识符（node-sql-parser AST tableList + CTE shadowing，失败回落正则；范式对齐 src/utils/sql-columns.ts，不引新依赖）",
+        "新增 src/utils/lineage-index.ts：单命名空间 df: 的 LineageIndex 投影（providers / refOwners / parents / pairs）+ ensureLineage + resolveProvider（唯一命中才返回）+ inferFlowEdges（前向 refs→providers、反向 provides→refOwners）+ reconcileFlowEdges + assertDirectEvidence 闸门；纯函数、零 ReactFlow 依赖",
+        "三条家族建边：df→df（manifest.sourceDataFrames + SQL 标识符）、df→chart（chart.sourceDf，属新增覆盖）、df→report（report.sourceRefs）；形状守卫只允许这三条，chart/report 永不作为 source，SQL 里的表名因单命名空间查不到而天然不产边",
+        "键空间收窄为单一 df:<dfName>（小写/trim/去 DF: 前缀/去标识符引号），取消 tab:/sql: 命名空间与 datasource 收窄；保留 CTE shadowing",
+        "节点自述 node.data.lineage = {v, provides, refs[], basis, unresolved?, dismissed?}（可选键，旧节点形状不变；读取走 lineageOf 容错），随 sidecar/导出/bundle 持久化，basis 不一致即失效重算",
+        "接线 canvas-store：createGovioNode 接入推断层（df 分支 + chart 分支补 sourceDf→refs + report 分支）；sourceRefs 的 df 目标改由索引唯一命中、tableName 分支保留不动；updateNodeData 失效重算；deleteNodes unregister；水合 rebuildIndex 不默认 reconcile",
+        "回合作用域：事件新增可选 turnId（setCurrentReferencedNodes 时生成，agent_end 结束）+ 前端临时态 turnNodes；声明边按 R1/R2 收窄——证据优先、只连回合证据链的根；refs 全未命中且为链根时保留一条绿色声明边；不新增紫虚线",
+        "边台账：lineageEdge('data') 工厂不变；edge.data.lineage={flow:'inferred'|'declared', evidence:[{key,via}]}；pair 去重、禁自环、禁环 DFS、形状守卫、声明优先；用户删边写进消费方 lineage.dismissed 不复活",
+        "服务端事件带 lineage（govio-node-queue.ts GovioNodeCreateEvent 追加可选键；govio-canvas.ts 的 load 与 chart 两处复用既有 parser 结果与 sourceDf 下发），前端仅在缺失时兜底",
+        "不动清单（零改动）：canvas-store.ts:296（semanticRefs 口径沿袭边）/:318（tableRelations 表间语义边）、table-relations*.ts、lineage.ts 的 semantic 分支与样式/Handle/-sem id、layout.ts 的 alignSemanticPeers、addSourceTableToCanvas 与 sourceRefs 的 tableName 分支",
+        "验证：tests/integration/lineage-index.test.ts 18 例（df 归一化/唯一命中/F1-F3/形状守卫/不传递三连/反向补齐/幂等/dismissed/禁环/CTE/扇出禁止/引用即上游/无证据兜底/回合隔离/紫虚线零回归/范围外通路零回归）；assertDirectEvidence 进 npm run verify"
+      ],
+      "acceptance": [
+        "F1/F2/F3 三条家族可用：df→df（sourceDataFrames 丢失时由 SQL 标识符补回）、df→chart（现状零连线属新增覆盖）、df→report（标签大小写/前后缀差异仍命中）",
+        "形状守卫：SQL 引用 sourceTable 表名不产边；chart/report 永不作为 source；本任务不新增任何 sourceTable→dataFrame / sqlQuery→dataFrame 的证据边（既有声明通路与任务前一致）",
+        "不传递：df_a→df_b 后建仅引用 df_b 的 df_c，边集恰 {df_a→df_b, df_b→df_c}；注入 df_a→df_c 时 assertDirectEvidence 必红",
+        "唯一命中语义：ref 命中 0 或 ≥2 个 provider 一律不建边（≥2 记 lineage.unresolved 留痕）；重复引用不重复画边",
+        "幂等与守卫：reconcileFlowEdges 重跑边集不变；dismissed 不复活；禁环丢弃不崩；声明边优先不重复画",
+        "回合作用域：引用 R + 同回合 df1/df2/chart（各有证据）→ R 绿边出度 = 0，边集恰 3 条证据边；refs 全未命中且为链根时恰 1 条绿声明边",
+        "紫虚线零回归：semanticRefs 口径沿袭边与 tableRelations 表间语义边的产出集合/样式/Handle/-sem id/关系 label 与任务前逐字一致，零新增 lineageKind:'semantic' 边",
+        "build/lint/verify 全绿、verify 后 git status 干净；导出报告与 canvas sidecar 形状不回归（新键全为可选）；代码改动走 PR 由用户合并"
+      ],
+      "outputDir": "docs/tasks/X38-lineage-index/",
+      "history": [
+        {
+          "status": "pending",
+          "at": "2026-12-18T14:48:03+08:00",
+          "by": "main-session",
+          "note": "立项。用户需求：节点生成时同步建查询表供新节点搜索标定；边显式登记避免 A-B 后 C 关联 B 时连带出 A 的传递；只标数据加工流向、不过度关联。已完成设计（docs/tasks/X38-lineage-index/design.md），未实现。"
+        },
+        {
+          "status": "pending",
+          "at": "2026-12-18T15:10:00+08:00",
+          "by": "main-session",
+          "note": "补设计：用户提出三个实测场景（引用后同回合多节点全部连上引用节点=扇出；无引用时新节点悬空；中断后无点选引用导致零关联）。设计文档新增第 9 节「回合作用域：显式引用边不得扇出」（turnId + turnNodes + R1/R2/R3 + 三场景判定表），原「显式声明不改行为」表述作废；scope/acceptance 同步追加差集于 2026-12-18T15:10:00+08:00"
+        },
+        {
+          "status": "pending",
+          "at": "2026-12-18T15:35:00+08:00",
+          "by": "main-session",
+          "note": "口径收窄（用户 2026-12-18 指令）：紫虚线行为本期不做改动，只重构绿色数据血缘边（lineageEdge(data)）的实现方式。设计同步调整：取消 R2「无证据降级 semantic」（改为「无证据且为链根 → 保留一条绿色声明边」），R3 更名 R2；8.4 改为「产绿边/产紫边两类，改动面只在前一类」；被否决方案新增「把未验证引用降级为紫虚线」；验证计划新增「紫虚线零回归」断言。"
+        },
+        {
+          "status": "pending",
+          "at": "2026-12-18T16:05:00+08:00",
+          "by": "main-session",
+          "note": "范围定稿（用户 2026-12-18 指令）：确认 lineageKind:'data'（绿边）为本期唯一改动面；sourceTable→dataFrame 语义关联已有通路不重复实现；专注 df→df / df→chart / df→report 三条家族。设计整体重写：键空间由 tab:/df:/sql: 三套收窄为单一 df:（取消 datasource 收窄与表名点号变体、取消 sqlQuery→df 的 sqlHash 身份键），§2 缺口改为三条家族实证，新增 §8.4 范围外通路「零改动」表与验证第 18 例「范围外通路零回归」，sqlQuery→dataFrame 降为遗留 1 待确认。"
+        },
+        {
+          "status": "done",
+          "at": "2026-12-18T23:35:00+08:00",
+          "by": "main-session",
+          "note": "主会话亲自实现（用户指令：新 feature 开启 X38 实现），分支 feat/x38-lineage-index 单 PR 待用户合并。交付：src/utils/lineage-keys.ts（零依赖归一化/哈希/正则兜底）+ src/utils/sql-refs.ts（node-sql-parser tableList 主解析 + CTE shadow，仅服务端/测试导入）+ src/utils/lineage-index.ts（索引投影/planFlowEdges/assertDirectEvidence）+ canvas-store 接线（证据边 F1-F4 先跑、声明边仅无证据入边时落、update 失效重算只删失去证据的边、删边记 dismissed、dup 分支防复活）+ 服务端 handleLoadResult 下发 lineage.sqlRefs + node-sql-parser d.ts 补 parse()。口径简化：不引入 turnId（链根⇔无证据入边）；紫虚线与 sourceTable→df 既有通路零改动。门槛：build/lint/verify 全绿，vitest 38·528→40·565（+2 文件 +37 例），UI 13·116 与脚本 887 不变（verify-manifest 1 项断言语义更新：0 边→1 条 F4 边）；dist 主 chunk 未含 node-sql-parser。三件套落 docs/tasks/X38-lineage-index/。"
+        }
+      ]
     }
   ],
   "pullRequests": {
@@ -787,9 +855,9 @@
     "x32-publish-verify-split": "https://github.com/chenxinma/govio-map/pull/56"
   },
   "verificationBaseline": {
-    "updatedAt": "2026-12-17T23:40:00+08:00",
+    "updatedAt": "2026-12-18T23:35:00+08:00",
     "source": "唯一事实源：CI 断言数看板（.github/workflows/scripts/assertion-dashboard.mjs）从这里读基线，脚本内不再硬编码数字（X23，解 X16 design.md 遗留 1）。",
-    "note": "数字口径 = Windows 全量（npm run verify 全跑）。ubuntu 上 verify:cwd 的 caseDrift 闸门固定 SKIP 7 项，由 platformSkip 显式建模，不得把 SKIP 报成漂移。合并了改变断言数的 PR 后必须同步更新本对象（看板只 warn 不红，但漂移告警会污染 annotations）。 最近一次同步：X26 + PR #50（2026-11-17，合并态 main 62c46bc 独立复跑：脚本 671 逐项不变；vitest 30·452 → 33·476，其中 X26 贡献 +1 文件/+17 例（cors-preflight，30·452→31·469），PR #50「模型/思考档链路」贡献 +2 文件/+7 例（pending-ack 与 model-select）；UI 9·84 → 10·87，全部来自 PR #50 的 model-select.test.tsx。 同步（2026-11-28，X34 P3，feat/x34-onboarding-gui 全跑）：新增 verify:secrets-isolation（149）与 verify:onboarding（55）两项脚本断言，脚本合计 671 → **875**；vitest 计数随 X34 P2 上调：integration 34·495 → **35·500**、UI 11·98 → **12·103**（onboarding-wizard / settings 等向导用例）。注意 verify:integration = 裸 vitest run，其文件/用例数**包含** tests/ui。PR #50 由用户的另一条交互会话直接实现并合并，task-plan 内暂无对应任务条目，仅有 docs/tasks/BUGFIX-model-thinking-sync.md。） 同步（2026-11-25，合并态 main 21a6138 独立复跑）：PR #52（X30 小地图点击跳转）贡献 +1 UI 文件/+8 例；PR #53（X27 整包校验和）贡献 +11 例（其中 3 例落在 tests/ui）⇒ integration 33·476 → **34·495**、UI 10·87 → **11·98**；脚本断言 671 逐项不变（92/71/119/148/39/54/77/13 + 58）。PR #54（X31 workflow）与 #55（X29 升版）不改断言。 同步（2026-12-12，v0.8.4 发版，合并态 main f7da111 独立复跑：77/77 断言、全 vitest 36·513、UI 13·116）：PR #62/#64 新增 tests/ui/preview-table.test.tsx（+1 文件/+13 例，含复核补 2 例）⇒ integration 35·500 → 36·513、UI 12·103 → 13·116；脚本断言 883 不变。 同步（2026-12-17，X36/PR #66 合并态 main 4b94349 独立复跑）：新增 tests/integration/api-base-discipline.test.ts（API 基址纪律静态扫描护栏，+1 文件/+4 例，含评审 L1 多行形态自测）⇒ integration 36·513 → **37·517**；脚本断言 883 逐项不变；UI 13·116 不变。 同步（2026-12-17，X35/PR #67 + X37/PR #68 合并态 main 413a0a8 独立复跑）：X35 改 verify-onboarding F 组（非 DuckDB 门控断言 → 全源分发五分类，63→67）⇒ 脚本合计 883 → **887**；X37 新增 static-server.test.ts（7 例）+ api-base-discipline location.port 零残留（1 例）+ share-link wsBaseFrom（3 例）⇒ integration 37·517 → **38·528**；UI 13·116 不变（jsdom 3000→3001 推导与原手写 port+1 等价，零改动通过）。",
+    "note": "数字口径 = Windows 全量（npm run verify 全跑）。ubuntu 上 verify:cwd 的 caseDrift 闸门固定 SKIP 7 项，由 platformSkip 显式建模，不得把 SKIP 报成漂移。合并了改变断言数的 PR 后必须同步更新本对象（看板只 warn 不红，但漂移告警会污染 annotations）。 最近一次同步：X26 + PR #50（2026-11-17，合并态 main 62c46bc 独立复跑：脚本 671 逐项不变；vitest 30·452 → 33·476，其中 X26 贡献 +1 文件/+17 例（cors-preflight，30·452→31·469），PR #50「模型/思考档链路」贡献 +2 文件/+7 例（pending-ack 与 model-select）；UI 9·84 → 10·87，全部来自 PR #50 的 model-select.test.tsx。 同步（2026-11-28，X34 P3，feat/x34-onboarding-gui 全跑）：新增 verify:secrets-isolation（149）与 verify:onboarding（55）两项脚本断言，脚本合计 671 → **875**；vitest 计数随 X34 P2 上调：integration 34·495 → **35·500**、UI 11·98 → **12·103**（onboarding-wizard / settings 等向导用例）。注意 verify:integration = 裸 vitest run，其文件/用例数**包含** tests/ui。PR #50 由用户的另一条交互会话直接实现并合并，task-plan 内暂无对应任务条目，仅有 docs/tasks/BUGFIX-model-thinking-sync.md。） 同步（2026-11-25，合并态 main 21a6138 独立复跑）：PR #52（X30 小地图点击跳转）贡献 +1 UI 文件/+8 例；PR #53（X27 整包校验和）贡献 +11 例（其中 3 例落在 tests/ui）⇒ integration 33·476 → **34·495**、UI 10·87 → **11·98**；脚本断言 671 逐项不变（92/71/119/148/39/54/77/13 + 58）。PR #54（X31 workflow）与 #55（X29 升版）不改断言。 同步（2026-12-12，v0.8.4 发版，合并态 main f7da111 独立复跑：77/77 断言、全 vitest 36·513、UI 13·116）：PR #62/#64 新增 tests/ui/preview-table.test.tsx（+1 文件/+13 例，含复核补 2 例）⇒ integration 35·500 → 36·513、UI 12·103 → 13·116；脚本断言 883 不变。 同步（2026-12-17，X36/PR #66 合并态 main 4b94349 独立复跑）：新增 tests/integration/api-base-discipline.test.ts（API 基址纪律静态扫描护栏，+1 文件/+4 例，含评审 L1 多行形态自测）⇒ integration 36·513 → **37·517**；脚本断言 883 逐项不变；UI 13·116 不变。 同步（2026-12-17，X35/PR #67 + X37/PR #68 合并态 main 413a0a8 独立复跑）：X35 改 verify-onboarding F 组（非 DuckDB 门控断言 → 全源分发五分类，63→67）⇒ 脚本合计 883 → **887**；X37 新增 static-server.test.ts（7 例）+ api-base-discipline location.port 零残留（1 例）+ share-link wsBaseFrom（3 例）⇒ integration 37·517 → **38·528**；UI 13·116 不变（jsdom 3000→3001 推导与原手写 port+1 等价，零改动通过）。 同步（2026-12-18，X38 分支 feat/x38-lineage-index 全跑）：新增 tests/integration/lineage-index.test.ts（26 例）与 lineage-store.test.ts（11 例）⇒ integration 38·528 → **40·565**；UI 13·116 不变；脚本断言 887 逐项不变（verify-manifest 仅 1 项语义更新，数量不变）。",
     "scripts": {
       "verify:manifest": 92,
       "verify:rerun": 71,
@@ -811,8 +879,8 @@
     },
     "vitest": {
       "verify:integration": {
-        "files": 38,
-        "tests": 528
+        "files": 40,
+        "tests": 565
       },
       "verify:ui": {
         "files": 13,

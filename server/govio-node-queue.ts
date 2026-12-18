@@ -57,6 +57,11 @@ export interface GovioNodeCreateEvent {
   caliberCheck?: CaliberCheck;
   // edge sources — referencedNodes from the user's prompt
   referencedNodes?: Array<{ nodeId: string; label: string }>;
+  /**
+   * X38 血缘索引：服务端（手里已有 `node-sql-parser`）解析出的 SQL 引用名，
+   * 前端直接拿去查 `df:` 字典（单一命名空间，表名天然落空即丢弃）。缺失不写键。
+   */
+  lineage?: { sqlRefs?: string[] };
 }
 
 const queue: GovioNodeCreateEvent[] = [];

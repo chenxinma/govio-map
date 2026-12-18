@@ -10,6 +10,13 @@ declare module "node-sql-parser" {
   export interface NodeSqlParserInstance {
     /** 解析失败会抛错；返回值是各方言 AST，形状按方言不同，本仓只读取需要的字段 */
     astify(sql: string, options?: NodeSqlParserAstifyOptions): unknown;
+    /**
+     * X38：解析并附带元信息（`tableList` / `columnList` / `ast`）。
+     * 多语句输入返回数组，单语句返回对象；`tableList` 元素形如 `select::null::df_x`。
+     */
+    parse(sql: string, options?: NodeSqlParserAstifyOptions):
+      | { tableList?: string[]; columnList?: string[]; ast?: unknown }
+      | Array<{ tableList?: string[]; columnList?: string[]; ast?: unknown }>;
   }
 
   const nodeSqlParser: {
