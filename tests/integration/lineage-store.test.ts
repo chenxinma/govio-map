@@ -237,6 +237,49 @@ describe("X38 canvas-store：守卫与零回归", () => {
     expect(useCanvasStore.getState().nodes.some((n) => n.id === bId)).toBe(true);
   });
 
+  it("updateNodeData 补建证据边：SQL 编辑器「先建 df、后写回 SQL」顺序也能连上（F4）", () => {
+    const st = useCanvasStore.getState();
+    // 1) 空的 SQL 节点（新 Query）
+    st.createManualSQLNode();
+    const sqlNodeId = useCanvasStore.getState().nodes[0].id;
+    // 2) SQL 编辑器执行 → df 节点先到（此时候 SQL 节点还空，F4 不命中）
+    const sql = "select * from read_csv('D:/tmp/sfsc.csv')";
+    st.createGovioNode(
+      dfEvent("df_v0e44e", {
+        manifest: {
+          schemaVersion: 1,
+          origin: "sql-editor",
+          sql,
+          datasource: "memory",
+          dfName: "df_v0e44e",
+          executedAt: "2026-12-18T00:00:00.000Z",
+          sessionId: "s",
+        } as never,
+      }),
+    );
+    const dfNodeId = useCanvasStore.getState().nodes[1].id;
+    expect(useCanvasStore.getState().edges).toHaveLength(0);
+    // df 的 SQL 身份引用已记下（唯一命中 0 个 provider：SQL 节点此时还空 → 暂无边）
+    expect(lineageOf(useCanvasStore.getState().nodes[1])?.refs.some((r) => r.key.startsWith("sql:"))).toBe(true);
+
+    // 3) 执行成功回写 SQL（commitSQL → updateNodeData）→ F4 证据边自动补出
+    st.updateNodeData(sqlNodeId, { sql });
+    expect(greenPairs(useCanvasStore.getState().edges)).toEqual([`${sqlNodeId}->${dfNodeId}`]);
+    const flow = (useCanvasStore.getState().edges[0].data as Record<string, unknown>).lineage as Record<string, unknown>;
+    expect(flow.flow).toBe("inferred");
+  });
+
+  it("updateNodeData 不重建被 dismissed 的边", () => {
+    const st = useCanvasStore.getState();
+    st.createGovioNode(dfEvent("df_a"));
+    st.createGovioNode(memoryLoad("df_b", "select * from df_a", ["df_a"]));
+    const bId = useCanvasStore.getState().nodes[1].id;
+    st.deleteEdges([useCanvasStore.getState().edges[0].id as string]);
+
+    st.updateNodeData(bId, { manifest: { ...(useCanvasStore.getState().nodes[1].data as Record<string, unknown>).manifest } as never });
+    expect(useCanvasStore.getState().edges).toHaveLength(0);
+  });
+
   it("紫虚线零回归：语义边形状/Handle 不变，且本任务不新增 semantic 边", () => {
     const st = useCanvasStore.getState();
     const semanticRef = { entityType: "Metric" as const, id: "M1", code: "m1", name: "销售额" };

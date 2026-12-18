@@ -58,10 +58,13 @@ describe("X38 键归一化", () => {
     expect(sqlKey("select 1")).not.toBe(sqlKey("select 2"));
   });
 
-  it("正则兜底抽取：FROM/JOIN/引号/点号/CTE shadow", () => {
+  it("正则兜底抽取：FROM/JOIN/引号/点号/CTE shadow/函数调用", () => {
     expect(extractRefNamesByRegex("select * from df_a a join \"df_b\" b on 1=1")).toEqual(["df_a", "df_b"]);
     expect(extractRefNamesByRegex("with df_x as (select 1) select * from df_x")).toEqual([]);
     expect(extractRefNamesByRegex("select * from cat.sch.df_c")).toEqual(["cat.sch.df_c", "df_c"]);
+    // 函数调用不是表引用（冒烟发现的误报：`read_csv(...)` 曾被当成 df 名）
+    expect(extractRefNamesByRegex("select * from read_csv('D:/tmp/a.csv')")).toEqual([]);
+    expect(extractRefNamesByRegex("select * from df_a join unnest(x) on 1=1")).toEqual(["df_a"]);
   });
 });
 

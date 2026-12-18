@@ -387,12 +387,28 @@ R(df_sales) 被引用；回合产出 df1、df2、chart
 
 ## 12. 验证结果（实现后回填；详细命令与输出见同目录 `verification.md`）
 
-- 单测：`tests/integration/lineage-index.test.ts` **26 例**（引擎：键归一化/parser/七条家族与守则/不传递/紫虚线隔离）
-  + `tests/integration/lineage-store.test.ts` **11 例**（store 接线：F1-F4 / 扇出禁止 / A2 不悬空 / dismissed / 零回归）
+- 单测：`tests/integration/lineage-index.test.ts` **26 例**（引擎：键归一化/parser/四条家族与守则/不传递/紫虚线隔离）
+  + `tests/integration/lineage-store.test.ts` **13 例**（store 接线：F1-F4 / 扇出禁止 / A2 不悬空 / dismissed /
+  updateNodeData 补建证据边 / 零回归）+ `tests/ui/report-node-lineage.test.tsx` **2 例**（上游未在画布提示）
 - 闸门：`assertDirectEvidence` 在引擎单测中覆盖「A→B、B→C 不得出现 A→C」与「声明边不受约束」
-- 全量：`npm run build` / `npm run lint` / `npm run verify` 全绿；vitest 38·528 → **40·565**（+2 文件 +37 例），
-  UI 13·116 不变，脚本断言 887 不变（`verify-manifest` 的 1 项断言**语义更新**：0 边 → 1 条 F4 边，断言数不变）
+- 全量：`npm run build` / `npm run lint` / `npm run verify` 全绿；vitest 38·528 → **41·569**（+3 文件 +41 例），
+  UI 13·116 → **14·118**，脚本断言 887 不变（`verify-manifest` 的 1 项断言**语义更新**：0 边 → 1 条 F4 边）
 - 紫虚线零回归：`verify:semantic-lineage` 54 项逐项绿；新增用例断言绿边不新增 `lineageKind:'semantic'` 边
+
+### 12.1 冒烟后续修（同一 PR 追加）
+
+真机冒烟发现两处需补，均已在同分支修完并加断言：
+
+1. **SQL 编辑器执行路径的 F4 边不可靠**：`/api/execute-sql` 建 df 时 SQL 还没写回节点，旧实现靠
+   `SQLQueryNode` 手搓 `edge-<sql>-<df>`（无样式/无 `lineageKind`、绕过去重禁环）。现改为：
+   - `SQLModal.onExecuteSuccess(dfName, sql)` 带上执行的 SQL，宿主节点 `commitSQL(sql)` 写回；
+   - `updateNodeData` 重算后不仅删失去证据的边，还**补建新出现的证据边**（`planFlowEdges`）；
+   - 手搓边彻底移除（如何序反了也不会再出现两条）。
+2. **report 双上游标签只连一条的解释**：实测 `comp_no_party_dedup` 从未加载成画布节点（全仓
+   `.govio/sessions/*.canvas.json` 零命中），因此单边是**正确行为**；歧义在于界面上看不出来。
+   `ReportNode` 现对 `lineage.unresolved` 的标签标注「·未在画布」+ tooltip。
+3. 顺带修真：正则兜底把 `read_csv(...)` 等**函数调用**当表名 → 加 `(?![\w$.-])(?!\s*\()` 堵回溯；
+   `/api/execute-sql` 也改由服务端 parser 下发 `lineage.sqlRefs`。
 
 ## 13. 被否决的方案
 

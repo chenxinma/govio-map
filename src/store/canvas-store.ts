@@ -634,6 +634,8 @@ export const useCanvasStore = create<CanvasStore>()(
       const affectsLineage =
         'sql' in patch || 'manifest' in patch || 'sourceDf' in patch || 'sourceRefs' in patch || 'dfName' in patch;
       if (!affectsLineage || !patched.some((n) => n.id === nodeId)) return { nodes: patched };
+      // 失效重算要**继承 dismissed**：被用户删过的推断边不得因一次数据更新就复活。
+      const dismissed = lineageOf(patched.find((n) => n.id === nodeId) ?? null)?.dismissed ?? [];
       const cleaned = patched.map((n) => {
         if (n.id !== nodeId) return n;
         const next = { ...(n.data as Record<string, unknown>) };
@@ -641,9 +643,10 @@ export const useCanvasStore = create<CanvasStore>()(
         return { ...n, data: next };
       });
       const index = rebuildLineageIndex(cleaned, state.edges);
-      const lineage = index.byNode.get(nodeId);
-      if (!lineage) return { nodes: cleaned };
+      const computed = index.byNode.get(nodeId);
+      if (!computed) return { nodes: cleaned };
       const unresolved = unresolvedRefs(index, nodeId);
+      const lineage = { ...computed, ...(dismissed.length > 0 ? { dismissed } : {}) };
       const nodes = cleaned.map((n) =>
         n.id === nodeId
           ? { ...n, data: { ...n.data, lineage: { ...lineage, ...(unresolved.length > 0 ? { unresolved } : {}) } } }
@@ -658,7 +661,14 @@ export const useCanvasStore = create<CanvasStore>()(
           return providers.length === 1 && providers[0] === edge.source;
         });
       });
-      return { nodes, edges };
+      // X38：SQL 提交后就地补建**新出现**的证据边（F4 的常见顺序：SQL 编辑器先执行建 df、
+      // 后把 SQL 写回节点）。只补证据边的正向/反向查表结果，不碰声明边与紫虚线。
+      const planned = planFlowEdges(index, nodes, edges, nodeId, { dismissed: lineage.dismissed ?? [] });
+      const covered = new Set(edges.map((edge) => pairKey(edge.source, edge.target)));
+      const additions = planned
+        .filter((candidate) => !covered.has(pairKey(candidate.sourceId, candidate.targetId)))
+        .map((candidate) => inferredFlowEdge(candidate));
+      return { nodes, edges: additions.length > 0 ? [...edges, ...additions] : edges };
     });
   },
 

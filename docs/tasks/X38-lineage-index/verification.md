@@ -110,3 +110,35 @@ EXIT=0
    本设计不再依赖该窗口（链根 ⇔ 无证据入边），故列为观察项而非门槛。
 3. **导出报告未渲染 `edge.data.lineage.evidence`**：属展示层，登记为遗留（design §14 遗留 10）。
 4. **`assertDirectEvidence` 未进 verify 脚本链**：本期由单测扣住（design §14 遗留 11）。
+
+## 7. 冒烟后续修（同分支追加，独立复跑）
+
+触发：用户真机冒烟（session `2026-12-18T23-02-05-193Z_01a28b64…`）反馈 report 双上游 label 只连一条。
+
+取证（本地读 sidecar，不读数据内容）：
+
+```bash
+F=.govio/sessions/2026-12-18T23-02-05-193Z_01a28b64-2289-70b9-a825-90aefb7dabec.jsonl.canvas.json
+jq -r '.nodes[] | select(.data.type=="report") | {title: .data.title, sourceRefs: .data.sourceRefs, lineage: .data.lineage}' $F
+```
+
+```
+title: "Diff: diff_org1_dedup vs comp_no_party_dedup"
+sourceRefs: [diff_org1_dedup, comp_no_party_dedup]
+lineage.unresolved: ["df:comp_no_party_dedup"]
+```
+
+```bash
+for f in .govio/sessions/*.canvas.json; do jq -r '[.nodes[]|select(.data.dfName=="comp_no_party_dedup")]|length' "$f"; done
+# 全为 0 —— 该 df 从未是画布节点（只在 ObserveStore 里被 compare 当 target 用过）
+```
+
+结论：**边数 1 是正确的**；缺的是"为什么"。后续修与复跑结果：
+
+```bash
+npx vitest run            # 41 files / 569 tests  （新增 lineage-store 2 例 + report-node-lineage 2 例）
+npm run verify            # EXIT=0；脚本断言 887 逐项不变；verify:ui 14 files / 118 tests
+```
+
+另修真：正则兜底误把 `read_csv(...)` 当表名（冒烟 sidecar 里 `df_v0e44e` 的 `unresolved` 曾出现 `df:read_csv`），
+已加 `(?![\w$.-])(?!\s*\()` 并补断言；`/api/execute-sql` 改为服务端 parser 下发 `lineage.sqlRefs`。

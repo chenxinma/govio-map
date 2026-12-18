@@ -36,3 +36,22 @@
 `src/utils/table-relations*.ts`、`lineage.ts` 的 semantic 分支与样式/Handle/`-sem` id、`layout.ts` 的
 `alignSemanticPeers` 一字未动；`sourceTable → dataFrame` 的既有声明通路（`referencedNodes` + `sourceRefs`
 的 `tableName` 分支）保持原状，不新增证据边。
+
+## 冒烟后续修（同一 PR 追加，commit 见分支 head）
+
+用户真机冒烟（session `2026-12-18T23-02-05-193Z…`）反馈：「比较的 report 有两个上游 label，界面只连了一条」。
+排查结论：第二个上游 `comp_no_party_dedup` **从未加载成画布节点**（全仓 `.govio/sessions/*.canvas.json` 零命中），
+单边是正确行为；真正需要修的是「界面上看不出来」以及顺带暴露的两处实现瑕疵。
+
+| 文件 | 改动 |
+|---|---|
+| `src/store/canvas-store.ts`（`updateNodeData`） | 重算后**补建新出现的证据边**（`planFlowEdges`），并在失效重算时**继承 `dismissed`**（此前会因删掉 `data.lineage` 而复活被删的边） |
+| `src/components/Nodes/SQLModal.tsx` | `onExecuteSuccess(dfName, sql)` 带上执行的 SQL |
+| `src/components/Nodes/SQLQueryNode.tsx` | 移除手搓的 `edge-<sql>-<df>`（无样式/无 `lineageKind`/绕过去重禁环），改为 `commitSQL(executedSql)`，F4 边由 store 建出 |
+| `src/components/Nodes/ReportNode.tsx` | 对 `lineage.unresolved` 的上游标签标「·未在画布」+ tooltip（就是冒烟里那条"缺线"的解释） |
+| `src/utils/lineage-keys.ts` | 正则兜底不再把函数调用当表名（`read_csv(...)` 误报），加 `(?![\w$.-])(?!\s*\()` 堵正则回溯 |
+| `server/parquet-api.ts` | `/api/execute-sql` 同样由服务端 parser 下发 `lineage.sqlRefs`（SQL 编辑器执行的 df 也精确标定） |
+| `tests/integration/lineage-store.test.ts` | +2 例：SQL 编辑器乱序（df 先到 / SQL 后写回）仍能连上；`updateNodeData` 不复活 dismissed 边 |
+| `tests/ui/report-node-lineage.test.tsx`（新增） | 2 例：未解析上游标「未在画布」；旧节点（无 lineage 键）不加标记 |
+
+门槛复跑：`build` / `lint` / `verify` 全绿；vitest **41·569**、UI **14·118**、脚本断言 **887** 不变。
