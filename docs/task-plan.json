@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roadmap": "docs/ROADMAP.md",
-  "updatedAt": "2026-12-19T10:55:00+08:00",
+  "updatedAt": "2026-12-19T11:05:00+08:00",
   "statusFlow": [
     "pending",
     "in_progress",
@@ -822,7 +822,7 @@
     {
       "id": "X39",
       "title": "血缘闸门进 CI + 一次性 reconcile 入口：assertDirectEvidence 进 verify 脚本链，旧画布/旧手搓边可一键补齐与升级",
-      "status": "pending",
+      "status": "done",
       "kr": null,
       "dependsOn": [
         "X38"
@@ -848,6 +848,12 @@
           "at": "2026-12-19T11:10:00+08:00",
           "by": "main-session",
           "note": "立项。X38 验收后遗留归口：闸门进 CI（防手搓边回归）+ 历史画布一次性 reconcile 入口（含旧手搓边升级）。交互入口待产品确认。"
+        },
+        {
+          "status": "done",
+          "at": "2026-12-19T11:05:00+08:00",
+          "by": "main-session",
+          "note": "主会话亲自实现（串行第 3 个，入口=斜杠命令 /reconcile，用户 1:B 确认）。分支 feat/x39-lineage-gate，PR #73 待用户合并。scripts/verify-lineage.ts 闸门进 CI（F1-F4/混合画布零违规 + 负例自测注入 df_a→df_c 必报违规；--demo-violation 退出码 1）；canvas-store reconcileFlowEdges（升级无 flow 历史手搓绿边 + 补缺失证据边，幂等/尊重 dismissed/禁环/不碰紫虚线）；/reconcile 命令接出。新增 9 脚本断言 + 7 vitest；脚本 887→896，integration 41·576→41·583，UI/紫虚线零回归；build/lint/verify 全绿。三件套落 docs/tasks/X39-lineage-gate/。"
         }
       ]
     },
