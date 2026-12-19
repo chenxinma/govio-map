@@ -23,7 +23,7 @@ import { useCanvasStore } from "../../src/store/canvas-store.js";
 import { lineageOf } from "../../src/utils/lineage-index.js";
 import { lineageEdgeAppearance } from "../../src/utils/lineage.js";
 import type { CanvasEvent } from "../../src/services/canvas-service.js";
-import type { Edge } from "@xyflow/react";
+import type { Edge, Node } from "@xyflow/react";
 
 const baseEvent = (over: Partial<CanvasEvent> & { nodeType: CanvasEvent["nodeType"] }): CanvasEvent => ({
   type: "govio_node_create",
@@ -378,5 +378,112 @@ describe("X38 评审修正（PR #70 review）", () => {
     st.createGovioNode(dfEvent("df_new"));
     st.createGovioNode(memoryLoad("df_out", "insert into df_new select * from df_missing"));
     expect(useCanvasStore.getState().edges).toHaveLength(0);
+  });
+});
+
+// ── X39：reconcileFlowEdges 一次性全画布血缘补齐 ────────────────────────────────
+describe("X39 reconcileFlowEdges：一次性补齐 + 旧边升级（幂等/尊重 dismissed/禁环/不碰紫虚线）", () => {
+  beforeEach(() => {
+    useCanvasStore.getState().clearCanvas();
+  });
+
+  const seedDf = (id: string, dfName: string, sql?: string) => ({
+    id, type: "dataFrame", position: { x: 0, y: 0 },
+    data: { type: "dataFrame", dfName, title: `DF: ${dfName}`, ...(sql ? { manifest: { origin: "observe-load", sql, datasource: "memory" } } : {}) },
+  });
+  const seed = (nodes: unknown[], edges: unknown[]) =>
+    useCanvasStore.setState({ nodes: nodes as unknown as Node[], edges: edges as unknown as Edge[] });
+
+  it("补建缺失证据边 + 幂等（同一画布跑两次边集完全一致）", () => {
+    seed([seedDf("a", "df_a"), seedDf("b", "df_b", "select * from df_a")], []);
+    const r1 = useCanvasStore.getState().reconcileFlowEdges();
+    expect(r1.added).toBe(1);
+    const edges1 = useCanvasStore.getState().edges;
+    expect(greenPairs(edges1)).toEqual(["a->b"]);
+    expect(flowOf(edges1)[0]).toContain("inferred");
+    const r2 = useCanvasStore.getState().reconcileFlowEdges();
+    expect(r2.added).toBe(0);
+    expect(r2.upgraded).toBe(0);
+    expect(useCanvasStore.getState().edges).toEqual(edges1);
+  });
+
+  it("旧手搓绿边（edge-a-b，无 flow）有证据 → 升级为 lineageEdge 形状（样式/Handle/动画一致）", () => {
+    seed([seedDf("a", "df_a"), seedDf("b", "df_b", "select * from df_a")], [{ id: "edge-a-b", source: "a", target: "b" }]);
+    const r = useCanvasStore.getState().reconcileFlowEdges();
+    expect(r.upgraded).toBe(1);
+    expect(r.added).toBe(0);
+    const e = useCanvasStore.getState().edges[0];
+    const app = lineageEdgeAppearance("data");
+    const lin = (e.data as Record<string, unknown>).lineage as Record<string, unknown>;
+    expect(lin.flow).toBe("inferred");
+    expect((lin.evidence as Array<{ key: string }>)[0].key).toBe("df:df_a");
+    expect(e.style?.stroke).toBe(app.stroke);
+    expect(e.animated).toBe(app.animated);
+    expect(e.type).toBe(app.edgeType);
+  });
+
+  it("无证据可依的历史手搓边保持不动（不删用户既有图）", () => {
+    seed([seedDf("a", "df_a"), seedDf("b", "df_b")], [{ id: "edge-a-b", source: "a", target: "b" }]);
+    const r = useCanvasStore.getState().reconcileFlowEdges();
+    expect(r.upgraded).toBe(0);
+    expect(r.added).toBe(0);
+    expect(useCanvasStore.getState().edges[0].id).toBe("edge-a-b");
+  });
+
+  it("dismissed 的 pair 不复活", () => {
+    const st = useCanvasStore.getState();
+    st.createGovioNode(dfEvent("df_a"));
+    st.createGovioNode(memoryLoad("df_b", "select * from df_a", ["df_a"]));
+    const edgeId = useCanvasStore.getState().edges[0].id;
+    st.deleteEdges([edgeId]);
+    const r = useCanvasStore.getState().reconcileFlowEdges();
+    expect(r.added).toBe(0);
+    expect(greenPairs(useCanvasStore.getState().edges)).toEqual([]);
+  });
+
+  it("成环被丢弃（a→b→c 既有，c→a 会成环 → 不补）", () => {
+    seed(
+      [seedDf("a", "df_a", "select * from df_c"), seedDf("b", "df_b", "select * from df_a"), seedDf("c", "df_c", "select * from df_b")],
+      [
+        { id: "e-a-b", source: "a", target: "b", data: { lineageKind: "data", lineage: { flow: "inferred", evidence: [{ key: "df:df_a", via: "sql" }] } } },
+        { id: "e-b-c", source: "b", target: "c", data: { lineageKind: "data", lineage: { flow: "inferred", evidence: [{ key: "df:df_b", via: "sql" }] } } },
+      ],
+    );
+    const r = useCanvasStore.getState().reconcileFlowEdges();
+    expect(r.added).toBe(0);
+    expect(greenPairs(useCanvasStore.getState().edges)).toEqual(["a->b", "b->c"]);
+  });
+
+  it("Chart/Report 的 inferred/declared 标记不被改写", () => {
+    seed(
+      [
+        seedDf("a", "df_a"),
+        { id: "ch", type: "chart", position: { x: 0, y: 0 }, data: { type: "chart", title: "c", sourceDf: "df_a" } },
+        { id: "r", type: "report", position: { x: 0, y: 0 }, data: { type: "report", title: "r", sourceRefs: [{ label: "df_a" }] } },
+      ],
+      [
+        { id: "e-a-ch", source: "a", target: "ch", data: { lineageKind: "data", lineage: { flow: "inferred", evidence: [{ key: "df:df_a", via: "sourceDf" }] } } },
+        { id: "e-a-r", source: "a", target: "r", data: { lineageKind: "data", lineage: { flow: "declared", evidence: [] } } },
+      ],
+    );
+    const before = useCanvasStore.getState().edges;
+    const r = useCanvasStore.getState().reconcileFlowEdges();
+    expect(r.upgraded).toBe(0);
+    expect(useCanvasStore.getState().edges).toEqual(before);
+  });
+
+  it("紫虚线零回归：semantic 边不被升级/补建/改写", () => {
+    const sem = { id: "e-s1-s2-sem", source: "s1", target: "s2", data: { lineageKind: "semantic" }, type: "bezier", animated: false };
+    seed(
+      [
+        { id: "s1", type: "sourceTable", position: { x: 0, y: 0 }, data: { type: "sourceTable", title: "t1", tableName: "t1" } },
+        { id: "s2", type: "sourceTable", position: { x: 0, y: 0 }, data: { type: "sourceTable", title: "t2", tableName: "t2" } },
+      ],
+      [sem],
+    );
+    const r = useCanvasStore.getState().reconcileFlowEdges();
+    expect(r.added).toBe(0);
+    expect(r.upgraded).toBe(0);
+    expect(useCanvasStore.getState().edges).toEqual([sem]);
   });
 });
