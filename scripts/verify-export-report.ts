@@ -646,6 +646,24 @@ console.log("\n[3d] 血缘证据（X40）：inferred/declared 标注 + evidence 
   check("历史画布（无 lineage）不产附录 C、悬停文案不变（零回归）",
     !HTML.includes('id="appendix-c"') && !HTML.includes('href="#appendix-c"')
     && HTML.includes("<title>src-1 → gov-1</title>"));
+
+  // X40 评审 L1：sidecar/bundle 可被手改，evidence 脏元素不得让整份导出崩掉
+  const dirtyHtml = buildDeliveryReportHtml({
+    nodes: xNodes,
+    edges: [{ id: "x-dirty", source: "x-a", target: "x-r",
+      data: { lineageKind: "data", lineage: { flow: "inferred", evidence: [null, "bad", { key: dfKey("df_a"), via: "sourceRefs" }] } } }],
+    exportedAt: FIXED_EXPORTED_AT, audit: null,
+  });
+  check("evidence 含 null/字符串脏元素 → 导出不崩，脏元素丢弃、合法证据保留",
+    dirtyHtml.includes("<title>x-a → x-r · 推断 · df:df_a（报告引用）</title>") && dirtyHtml.includes('id="appendix-c"'));
+  const allDirtyHtml = buildDeliveryReportHtml({
+    nodes: xNodes,
+    edges: [{ id: "x-alldirty", source: "x-a", target: "x-r",
+      data: { lineageKind: "data", lineage: { flow: "inferred", evidence: [null, 42] } } }],
+    exportedAt: FIXED_EXPORTED_AT, audit: null,
+  });
+  check("evidence 全脏元素 → 退化为仅 flow 标注（推断），导出不崩",
+    allDirtyHtml.includes("<title>x-a → x-r · 推断</title>"));
 }
 
 // ---------------------------------------------------------------------------
