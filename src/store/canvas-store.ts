@@ -152,8 +152,9 @@ export function reconcileLineageEdges(
     upgraded++;
     // X39 评审 L1：保留原手搓边 id——onConnect 不做 pair 去重，同 pair 可能已有推断边 e-a-b，
     // 升级若重写成 e-a-b 会撞 id（React Flow key 冲突 / deleteEdges 误删两条）；保留原 id 亦减小 sidecar diff。
+    // 评审 I2：用 || 而非 ??——手改 sidecar 把 id 置空串时也回退生成 id（与 layoutLineage 的 e.id || fallback 口径一致）。
     const upgradedEdge = inferredFlowEdge({ sourceId: edge.source, targetId: edge.target, evidence });
-    return { ...upgradedEdge, id: edge.id ?? upgradedEdge.id };
+    return { ...upgradedEdge, id: edge.id || upgradedEdge.id };
   });
   // 2) 补建缺失证据边：逐节点跑 planFlowEdges，登记新边让后续禁环/去重判断最新
   const seen = new Set<string>();

@@ -24,8 +24,9 @@ via（非 string 回落 `'sql'`，与节点侧纪律一致）。脏元素丢弃�
 之上再手搓一条 a→b；/reconcile 升级手搓那条后出现两条 id 同为 `e-a-b` 的边（React Flow key 冲突、
 `deleteEdges` 按 id 同时删两条）。
 
-**修复**（`src/store/canvas-store.ts`）：升级保留原 id（`{ ...upgradedEdge, id: edge.id ?? upgradedEdge.id }`），
+**修复**（`src/store/canvas-store.ts`）：升级保留原 id（`{ ...upgradedEdge, id: edge.id || upgradedEdge.id }`），
 顺带减小 sidecar diff。幂等不受影响（升级后带 flow 标记不再升级，id 稳定）。
+评审 I2 顺手采纳：用 `||` 而非 `??`，手改 sidecar 把 id 置空串时也回退生成 id（与 layoutLineage `e.id || fallback` 口径一致）。
 
 **测试**（`tests/integration/lineage-store.test.ts` +1）：
 - 同 pair 已有推断边 `e-a-b` + 手搓边 `xy-edge__manual` → 升级保留原 id，两条边 id 唯一不撞。
