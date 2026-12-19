@@ -1,5 +1,6 @@
 import type { SlashCommand, CommandContext } from "./types";
 import { normalizeBundleChecksum } from "../types/bundle";
+import { useCanvasStore } from "../store/canvas-store";
 
 function handleClear(ctx: CommandContext) {
   ctx.clearSession();
@@ -14,6 +15,17 @@ function handleClearCanvas(ctx: CommandContext) {
 function handleExport(ctx: CommandContext) {
   // T3.6：/export = 把当前会话打包成 zip（不可变留痕）；异步与进度反馈由 ChatInput 侧承担。
   ctx.exportSession();
+}
+
+function handleReconcile(ctx: CommandContext) {
+  // X39：/reconcile = 一次性全画布血缘补齐（补建缺失证据边 + 升级历史手搓绿边）。
+  // 默认不自动跑，避免旧画布突然长边；幂等、尊重 dismissed、不碰紫虚线。
+  const { added, upgraded } = useCanvasStore.getState().reconcileFlowEdges();
+  ctx.addSystemMessage(
+    added === 0 && upgraded === 0
+      ? "血缘边已是最新：无需补齐或升级。"
+      : `血缘补齐完成：新增 ${added} 条证据边，升级 ${upgraded} 条历史手搓边。`,
+  );
 }
 
 function handleImport(ctx: CommandContext, args: string) {
@@ -56,6 +68,12 @@ export function getBuiltInCommands(): SlashCommand[] {
       description: "打包导出当前会话为 zip（画布 + 对话 + 留痕 + 交付报告）",
       category: "builtin",
       handler: handleExport,
+    },
+    {
+      name: "reconcile",
+      description: "一次性补齐全画布血缘边（补建缺失证据边 + 升级历史手搓边，幂等）",
+      category: "builtin",
+      handler: handleReconcile,
     },
     {
       name: "import",

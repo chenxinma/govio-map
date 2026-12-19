@@ -3,13 +3,14 @@ import { persist } from 'zustand/middleware';
 import type { Node, Edge, Connection, OnNodesChange, OnEdgesChange } from '@xyflow/react';
 import { addEdge, applyNodeChanges, applyEdgeChanges, Position } from '@xyflow/react';
 import type { CanvasNodeData, DataFrameNodeData, ReferencedNode, RerunRecord, SemanticRef } from '../types';
-import { lineageEdge, withSemanticHandles } from '../utils/lineage';
+import { lineageEdge, withSemanticHandles, lineageKindOf } from '../utils/lineage';
 import {
   lineageOf,
   pairKey,
   planFlowEdges,
   providersOf,
   rebuildLineageIndex,
+  registerLineageEdge,
   unresolvedRefs,
   upsertLineageNode,
   type FlowEdgeCandidate,
@@ -120,6 +121,54 @@ function withDismissedEdges(nodes: Node[], removedEdges: Edge[]): Node[] {
   });
 }
 
+/**
+ * X39：一次性全画布血缘补齐（`/reconcile` 入口，默认不自动跑，避免旧画布突然长边）。
+ *
+ * - 重建索引，对每个节点跑 `planFlowEdges` 补建缺失的证据边（F1-F4，唯一命中/禁环/尊重 dismissed）；
+ * - 升级无 flow 标记的历史手搓绿边：有直接证据 → 重建为 `inferredFlowEdge` 形状（样式/Handle/动画
+ *   与既有绿边一致）；无证据可依 → 保持不动（不删用户既有图）；
+ * - 已有 inferred/declared 标记的边不改写；紫虚线（`lineageKind:'semantic'`）完全不碰。
+ *
+ * 幂等：同一画布跑两次边集完全一致（升级后的边带 flow 标记不再被升级，补建的边已成 pair 不再被补）。
+ * 纯函数便于单测；store action 包装后 set edges。
+ */
+export function reconcileLineageEdges(
+  nodes: Node[],
+  edges: Edge[],
+): { edges: Edge[]; added: number; upgraded: number } {
+  const index = rebuildLineageIndex(nodes, edges);
+  let upgraded = 0;
+  // 1) 升级历史手搓绿边（无 flow 标记）：有直接证据才升级，否则原样保留
+  const upgradedEdges = edges.map((edge) => {
+    if (lineageKindOf(edge) === 'semantic') return edge;
+    const lin = (edge.data as Record<string, unknown> | undefined)?.lineage as Record<string, unknown> | undefined;
+    if (lin && (lin.flow === 'inferred' || lin.flow === 'declared')) return edge; // 已有标记不改写
+    const targetLineage = index.byNode.get(edge.target);
+    const evidence = (targetLineage?.refs ?? []).filter((ref) => {
+      const providers = providersOf(index, ref.key);
+      return providers.length === 1 && providers[0] === edge.source;
+    });
+    if (evidence.length === 0) return edge; // 无证据可依的历史边保持不动
+    upgraded++;
+    return inferredFlowEdge({ sourceId: edge.source, targetId: edge.target, evidence });
+  });
+  // 2) 补建缺失证据边：逐节点跑 planFlowEdges，登记新边让后续禁环/去重判断最新
+  const seen = new Set<string>();
+  const additions: Edge[] = [];
+  for (const node of nodes) {
+    const lineage = index.byNode.get(node.id);
+    const planned = planFlowEdges(index, nodes, upgradedEdges, node.id, { dismissed: lineage?.dismissed ?? [] });
+    for (const candidate of planned) {
+      const pair = pairKey(candidate.sourceId, candidate.targetId);
+      if (seen.has(pair)) continue;
+      seen.add(pair);
+      additions.push(inferredFlowEdge(candidate));
+      registerLineageEdge(index, candidate.sourceId, candidate.targetId);
+    }
+  }
+  return { edges: [...upgradedEdges, ...additions], added: additions.length, upgraded };
+}
+
 interface CanvasStore {
   nodes: Node[];
   edges: Edge[];
@@ -135,6 +184,8 @@ interface CanvasStore {
 
   addSourceTableToCanvas: (tableName: string) => void;
   autoLayout: () => void;
+  /** X39：一次性全画布血缘补齐（/reconcile）：补建缺失证据边 + 升级历史手搓绿边，幂等、尊重 dismissed、不碰紫虚线 */
+  reconcileFlowEdges: () => { added: number; upgraded: number };
   createGovioNode: (event: CanvasEvent) => void;
   subscribeToCanvas: () => () => void;
   /** 一键复跑：后端按节点固化的 Manifest 重跑 SQL 并对比，返回记录追加到 node.data.rerunHistory */
@@ -227,6 +278,13 @@ export const useCanvasStore = create<CanvasStore>()(
     const { nodes, edges } = get();
     const { nodes: layoutedNodes } = getLayoutedElements(nodes, edges);
     set({ nodes: layoutedNodes });
+  },
+
+  reconcileFlowEdges: () => {
+    const { nodes, edges } = get();
+    const { edges: nextEdges, added, upgraded } = reconcileLineageEdges(nodes, edges);
+    if (added > 0 || upgraded > 0) set({ edges: nextEdges });
+    return { added, upgraded };
   },
 
   createGovioNode: (event) => {
