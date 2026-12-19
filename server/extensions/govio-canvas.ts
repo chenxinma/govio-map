@@ -186,9 +186,16 @@ function parseCompareArgs(cmd: string): { source: string; target: string; joinCo
 // }
 
 function parseExploreArgs(cmd: string): { dataframes: string[] } | null {
-  const match = cmd.match(/--dataframes\s+((?:\S+\s*)+)/);
+  const match = cmd.match(/--dataframes[=\s]+(.+)/);
   if (!match) return null;
-  return { dataframes: match[1].trim().split(/\s+/) };
+  const dataframes: string[] = [];
+  for (const token of match[1].trim().split(/\s+/)) {
+    // X41: stop at the next flag or shell operator so trailing `--output x.json`,
+    // `> relations.json`, `2>&1` don't pollute the list; accept comma OR space lists.
+    if (/^-/.test(token) || /[>|&;]/.test(token)) break;
+    for (const part of token.split(",")) if (part) dataframes.push(part);
+  }
+  return dataframes.length > 0 ? { dataframes } : null;
 }
 
 
@@ -625,7 +632,6 @@ function handleCompareResult(cmd: string, stdout: string): void {
 
 function handleExploreResult(cmd: string, stdout: string): void {
   const args = parseExploreArgs(cmd);
-  if (!args) return;
   try {
     const parsed = JSON.parse(stdout);
     if (parsed.success === false) return;

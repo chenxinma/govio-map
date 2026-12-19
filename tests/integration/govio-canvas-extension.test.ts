@@ -299,3 +299,86 @@ describe("govio-canvas 扩展：工具结果 → GovioNodeCreateEvent", () => {
     expect(flushGovioNodes()).toHaveLength(0);
   });
 });
+
+// ── X41：explore --dataframes 参数优先透传为 report.sourceRefs ────────────────
+// 背景（X38 遗留 §14-5）：带 --dataframes 时须用参数名构造 sourceRefs（与 compare
+// 的 --source/--target 对齐），画布同名 df 才能命中 F3 边；无参数才走 extractExploreSources
+// 降级。此前 parseExploreArgs 只按空白拆分（逗号列表 a,b 变成单个标签 "a,b" → 报告孤立），
+// 且贪婪捕获会把尾部 --output / 重定向吞进名单；`if (!args) return` 又让降级分支成死代码。
+describe("govio-canvas 扩展：explore sourceRefs（X41）", () => {
+  beforeEach(() => {
+    flushGovioNodes();
+  });
+
+  // 非空 foreign_keys，保证 explore 成功建节点（空结果会被既有守卫拦下）。
+  const exploreStdout = JSON.stringify({
+    success: true,
+    foreign_keys: [
+      { source_table: "orders", source_column: "customer_id", target_table: "customers", target_column: "id", confidence: 0.95 },
+    ],
+    column_similarities: [
+      { table1: "customers", column1: "email", table2: "orders", column2: "customer_email", similarity: 0.85 },
+    ],
+  });
+
+  const runExplore = async (cmd: string, stdout = exploreStdout) => {
+    const { handlers } = makePiStub();
+    await handlers.get("tool_result")?.(bashResultEvent(cmd, stdout), piCtx);
+    return flushGovioNodes().find((e) => e.nodeType === "report");
+  };
+  const labels = (ev: ReturnType<typeof flushGovioNodes>[number] | undefined) =>
+    (ev?.sourceRefs ?? []).map((r) => r.label);
+
+  it("--dataframes a,b（逗号）→ sourceRefs 恰为 a、b，顺序保持，reportType=correlation", async () => {
+    const ev = await runExplore("govio-cli observe explore --dataframes a,b");
+    expect(ev?.reportType).toBe("correlation");
+    expect(labels(ev)).toEqual(["a", "b"]);
+  });
+
+  it("--dataframes a b（空白）→ sourceRefs 恰为 a、b", async () => {
+    const ev = await runExplore("govio-cli observe explore --dataframes a b");
+    expect(labels(ev)).toEqual(["a", "b"]);
+  });
+
+  it("--dataframes=a,b（等号形态）→ sourceRefs 恰为 a、b", async () => {
+    const ev = await runExplore("govio-cli observe explore --dataframes=a,b");
+    expect(labels(ev)).toEqual(["a", "b"]);
+  });
+
+  it("尾部 --output flag 不被吞进名单", async () => {
+    const ev = await runExplore("govio-cli observe explore --dataframes a b --output relations.json");
+    expect(labels(ev)).toEqual(["a", "b"]);
+  });
+
+  it("尾部重定向 > file / 2>&1 不被吞进名单", async () => {
+    const ev = await runExplore("govio-cli observe explore --dataframes a,b > relations.json 2>&1");
+    expect(labels(ev)).toEqual(["a", "b"]);
+  });
+
+  it("参数值原样保留（不猜测、不改写大小写/连字符）", async () => {
+    const ev = await runExplore("govio-cli observe explore --dataframes DF_A df-b");
+    expect(labels(ev)).toEqual(["DF_A", "df-b"]);
+  });
+
+  it("无参数 → 降级 extractExploreSources：从结果 table 名去重产出 sourceRefs", async () => {
+    const ev = await runExplore("govio-cli observe explore");
+    // foreign_keys(orders,customers) + column_similarities(customers,orders) 去重 → [orders, customers]
+    expect(labels(ev)).toEqual(["orders", "customers"]);
+  });
+
+  it("success:false → 不建节点（既有守卫不变）", async () => {
+    const ev = await runExplore(
+      "govio-cli observe explore --dataframes a,b",
+      JSON.stringify({ success: false, error: "no dataframes loaded" }),
+    );
+    expect(ev).toBeUndefined();
+  });
+
+  it("空 foreign_keys + column_similarities → 不建节点（既有守卫不变）", async () => {
+    const ev = await runExplore(
+      "govio-cli observe explore --dataframes a,b",
+      JSON.stringify({ success: true, foreign_keys: [], column_similarities: [] }),
+    );
+    expect(ev).toBeUndefined();
+  });
+});
