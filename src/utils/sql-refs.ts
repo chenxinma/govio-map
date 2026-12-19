@@ -15,6 +15,9 @@ import { extractRefNamesByRegex, normalizeDfName } from "./lineage-keys.js";
 /** 依次尝试的方言：项目实际数据源是 DuckDB / Postgres，MySQL 仅用于反引号标识符 */
 const PARSER_DIALECTS = ["postgresql", "mysql"];
 
+/** tableList 的写入侧 action：这些条目的表是**输出目标**，不是上游（评审 L1） */
+const WRITE_ACTIONS = new Set(["insert", "update", "create", "replace"]);
+
 type ParserInstance = InstanceType<typeof nodeSqlParser.Parser>;
 
 /** undefined=未初始化，null=不可用（构造失败），其余为单例 */
@@ -43,7 +46,8 @@ type MaybeArray = ParseResult | ParseResult[];
 
 /** 递归收集 CTE 定义名（node-sql-parser 把 `WITH` 放在每个 select 节点的 `with` 数组里） */
 function collectCteNames(value: unknown, out: Set<string>, depth = 0): void {
-  if (depth > 12 || value === null || typeof value !== "object") return;
+  // 深度上限只防異常 AST 递归；嵌套极深的 CTE 漏屏蔽宁可漏（评估 L2）
+  if (depth > 40 || value === null || typeof value !== "object") return;
   if (Array.isArray(value)) {
     for (const item of value) collectCteNames(item, out, depth + 1);
     return;
@@ -68,18 +72,22 @@ function collectCteNames(value: unknown, out: Set<string>, depth = 0): void {
   }
 }
 
-/** `select::null::df_x` → `df_x`；`insert::db::t` → `t` */
-function tableNameFromTableListEntry(entry: string): string | null {
-  if (typeof entry !== "string" || !entry.includes("::")) return null;
+/**
+ * `select::null::df_x` → `df_x`；`insert::db::t` → `t`（调用方会按 action 过滤输出侧）。
+ * 返回的第二个值是 action（`select` / `insert` / `create` …），用于剔除写入目标。
+ */
+function tableEntryFromTableList(entry: string): { name: string | null; action: string } {
+  if (typeof entry !== "string" || !entry.includes("::")) return { name: null, action: "" };
   const segments = entry.split("::");
-  for (let i = segments.length - 1; i >= 0; i--) {
+  const action = (segments[0] ?? "").toLowerCase();
+  for (let i = segments.length - 1; i >= 1; i--) {
     const segment = segments[i];
     if (segment && segment !== "null") {
       const name = normalizeDfName(segment);
-      if (name) return name;
+      if (name) return { name, action };
     }
   }
-  return null;
+  return { name: null, action };
 }
 
 /**
@@ -114,7 +122,12 @@ export function extractSqlRefs(sql: string): SqlRefExtraction {
       const tableList = statement.tableList;
       if (Array.isArray(tableList)) {
         sawTableList = true;
-        for (const entry of tableList) push(tableNameFromTableListEntry(entry));
+        for (const entry of tableList) {
+          const parsed = tableEntryFromTableList(entry);
+          // 写入侧（INSERT INTO / CREATE / UPDATE 目标）不是上游（评审 L1）
+          if (WRITE_ACTIONS.has(parsed.action)) continue;
+          push(parsed.name);
+        }
       }
     }
     // 解析成功但没有任何表引用（如 `SELECT 1`）：这是权威结果（无上游），不回落地正则

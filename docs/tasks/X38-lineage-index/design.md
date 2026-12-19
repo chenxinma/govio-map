@@ -458,3 +458,27 @@ R(df_sales) 被引用；回合产出 df1、df2、chart
 | S3b | 回合作用域：**简化为无证据入边判定**（未引入 `turnId`），扇出禁止实测 | ✅ 已完成 |
 | S4 | 服务端 `event.lineage.sqlRefs` 下发（`handleLoadResult`）+ d.ts 补 `parse()` | ✅ 已完成 |
 | S5 | `assertDirectEvidence` 进 verify 脚本链 / 导出报告展示 evidence | ⏭ 遗留（§14 遗留 10/11） |
+
+## 16. PR #70 评审修正（逐条处置）
+
+评审（`chenxinma` 2026-12-19T01:58Z，COMMENTED）提出 3 条「需要修」+ 2 条行为确认 + 3 条低风险。处置如下。
+
+### 16.1 已修
+
+| # | 评审项 | 根因 | 修法 |
+|---|---|---|---|
+| 1 | `unresolved` 只在自身创建/更新时写，**反向补边后不清** → report 有连线却仍显示「·未在画布」 | 只写当前节点，`planFlowEdges` 的**反向**候选（新节点作为 provider）不回写消费方 | `createGovioNode` 末尾对 `flowCandidates` 里 `targetId !== newNodeId` 的消费方重算 `unresolved`（为空则删键）；`deleteNodes` 对称处理（删上游 df 后提示重新出现） |
+| 2 | 同 dfName 重跑（**dup 路径**）没接进索引 → 「restore 后重跑」F1/F4 不生效 | dup 分支只回填 manifest + 旧 label 匹配 | 抽出 `refreshLineageState(nodes, edges, nodeId)`（重算 + 只删失去证据的入边 + 补建新证据边 + 回写 unresolved），dup 路径改为：回填 manifest → `refreshLineageState` → 存量 sourceRefs 匹配（pair/dismissed 去重）；`updateNodeData` 复用同一函数 |
+| 3 | `updateNodeData` 重算丢服务端 `sqlRefs` → parser 才认得的写法在重跑后**静默丢边** | 失效重算一律走正则；且旧实现会删掉 `data.lineage` 整个对象 | ① `NodeLineage` 新增可选 `sqlRefs`（持久化服务端名单）；② `ensureLineage` **basis 一致时原样复用**（含 refs / sqlRefs / unresolved），不再用正则覆盖；③ basis 变了则用新内容重算并**丢弃旧 sqlRefs**（旧名单属于旧 SQL，跨内容继承会造假证据），服务端下发新 `sqlRefs` 时以服务端为准 |
+| L1 | 正则把 `INTO`/`UPDATE` 当引用 → 写入目标被当上游 | 关键字集合过宽 | 正则只保留读侧 `from / join / using`；parser 侧按 `tableList` 的 action 过滤（`insert/update/create/replace` 丢弃） |
+| L2 | CTE 收集深度上限 12，极深嵌套漏屏蔽 | 上限过紧 | 提到 40（仅防异常 AST 递归） |
+
+### 16.2 行为确认项（不在本期改，已在 PR 描述明示）
+
+1. **`referencedNodes` 声明边只在无证据入边时落** —— 就是本任务的扇出收窄（§9），用户视角确实是「引用了 R 却没连」，已在 PR 描述与本文档 §9 写明。
+2. **SQL 编辑器手搓边删除后依赖 manifest.sql 与 node.sql 归一化相等** —— 两侧当前都是 `value.trim()` 原样；若未来 execute-sql 服务端改写 SQL（加 LIMIT / 包 CTE），F4 会静默消失。登记为遗留（§16.3-1）。
+
+### 16.3 遗留新增
+
+1. **F4 对服务端 SQL 改写的鲁棒性**：目前靠「两侧原文一致」。若 `execute-sql` 将来改写 SQL，应先让服务端把**实际执行**的 SQL 回写进 manifest，再由 F4 比对（或直接由服务端下发 `sql:` 身份键）。
+2. **`dismissed` 会累积无效 pair**（删节点连带删边时也会写一笔）：无害，未做清理；若将来做画布压缩可顺手回收。

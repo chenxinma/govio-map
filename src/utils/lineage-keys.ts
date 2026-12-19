@@ -138,10 +138,12 @@ export function extractRefNamesByRegex(sql: string): string[] {
     if (name) shadowed.add(name);
   }
   const names = new Map<string, string>();
+  // 只认**读侧**关键字：`INTO` / `UPDATE` 后面是写入目标（`INSERT INTO df_new` / `UPDATE t SET`），
+  // 当上游会让「输出」变成「来源」——画布上恰好有同名 df 时就是误连（评审 L1）。
   // 函数调用不是表引用：`from read_csv(...)` / `join unnest(...)` 一律丢弃。
   // `(?! [\w$.-])` 是为了堵住正则回溯：否则 `read_csv(` 会被倒退成 `read_cs` + 绕过 `(` 判定。
   const REF_RE =
-    /\b(?:from|join|into|update|using)\s+([`"[]?[\w$][\w$.-]*[`"\]]?)(?![\w$.-])(?!\s*\()/gi;
+    /\b(?:from|join|using)\s+([`"[]?[\w$][\w$.-]*[`"\]]?)(?![\w$.-])(?!\s*\()/gi;
   for (const m of text.matchAll(REF_RE)) {
     const raw = m[1];
     // 关键字/函数紧跟的形态（`from (`、`from select`）已在正则里排除掉括号

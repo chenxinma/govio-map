@@ -311,3 +311,72 @@ describe("X38 canvas-store：守卫与零回归", () => {
     ]);
   });
 });
+
+describe("X38 评审修正（PR #70 review）", () => {
+  beforeEach(() => {
+    useCanvasStore.getState().clearCanvas();
+  });
+
+  it("#1 反向补齐后清掉消费方陈旧的 unresolved（有连线就不该再显示「未在画布」）", () => {
+    const st = useCanvasStore.getState();
+    // report 先落地：引用 df_x，但 df_x 还不在画布
+    st.createGovioNode(baseEvent({
+      nodeType: "report",
+      title: "Diff: df_x vs df_y",
+      reportType: "diff",
+      content: "",
+      sourceRefs: [{ label: "df_x" }, { label: "df_y" }],
+    }));
+    const reportId = useCanvasStore.getState().nodes[0].id;
+    expect(lineageOf(useCanvasStore.getState().nodes[0])?.unresolved).toContain("df:df_x");
+
+    // df_x 落地 → 反向补边，并且 report 的 unresolved 必须清掉 df_x
+    st.createGovioNode(dfEvent("df_x"));
+    const dfxId = useCanvasStore.getState().nodes[1].id;
+    expect(greenPairs(useCanvasStore.getState().edges)).toEqual([`${dfxId}->${reportId}`]);
+    expect(lineageOf(useCanvasStore.getState().nodes[0])?.unresolved).toEqual(["df:df_y"]);
+
+    // 删掉 df_x → 提示重新出现（与补齐对称）
+    st.deleteNodes([dfxId]);
+    expect(useCanvasStore.getState().edges).toHaveLength(0);
+    expect(lineageOf(useCanvasStore.getState().nodes[0])?.unresolved).toContain("df:df_x");
+  });
+
+  it("#2 同 dfName 重跑（dup 路径）也接进索引：manifest 回填后补出 F1 边", () => {
+    const st = useCanvasStore.getState();
+    st.createGovioNode(dfEvent("df_a"));
+    // 先由 restore / show-dataframe 建出的节点：没有 manifest、没有 lineage 边
+    st.createGovioNode(dfEvent("df_b"));
+    expect(useCanvasStore.getState().edges).toHaveLength(0);
+
+    // 同一 df_b 再收到一次加载事件（带 manifest）→ 走 dup 分支
+    st.createGovioNode(memoryLoad("df_b", "select * from df_a", ["df_a"]));
+    const { nodes, edges } = useCanvasStore.getState();
+    const aId = nodes[0].id;
+    const bId = nodes[1].id;
+    expect(greenPairs(edges)).toEqual([`${aId}->${bId}`]);
+    expect(lineageOf(nodes[1])?.refs.map((r) => r.key)).toContain("df:df_a");
+  });
+
+  it("#3 updateNodeData 不丢服务端 parser 的 sqlRefs（正则复现不了的写法也不掉线）", () => {
+    const st = useCanvasStore.getState();
+    st.createGovioNode(dfEvent("df_a"));
+    const aId = useCanvasStore.getState().nodes[0].id;
+    // manifest.sql 里没有 FROM（正则抽不到），但服务端 parser 给出了 sqlRefs
+    st.createGovioNode(memoryLoad("df_b", "select 1 as x", undefined, { lineage: { sqlRefs: ["df_a"] } }));
+    const bId = useCanvasStore.getState().nodes[1].id;
+    expect(greenPairs(useCanvasStore.getState().edges)).toEqual([`${aId}->${bId}`]);
+    expect(lineageOf(useCanvasStore.getState().nodes[1])?.sqlRefs).toEqual(["df_a"]);
+
+    // 一次无关的 Manifest 补写（会触发失效重算）→ refs 仍保留 df_a，边不丢
+    st.updateNodeData(bId, { manifest: (useCanvasStore.getState().nodes[1].data as Record<string, unknown>).manifest as never });
+    expect(greenPairs(useCanvasStore.getState().edges)).toEqual([`${aId}->${bId}`]);
+  });
+
+  it("#L1 正则/parser 都不把写入目标当上游（INTO / UPDATE / INSERT 目标）", () => {
+    const st = useCanvasStore.getState();
+    st.createGovioNode(dfEvent("df_new"));
+    st.createGovioNode(memoryLoad("df_out", "insert into df_new select * from df_missing"));
+    expect(useCanvasStore.getState().edges).toHaveLength(0);
+  });
+});

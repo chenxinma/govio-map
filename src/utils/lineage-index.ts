@@ -37,6 +37,12 @@ export interface NodeLineage {
   basis?: string;
   /** 有 ref 但 0 命中的键（诊断用：引用了未上画布/已删除的 df），无则不写 */
   unresolved?: string[];
+  /**
+   * 服务端 parser 给出的 SQL 引用名（原值，`lineage-keys` 归一化前的名字）。
+   * 持久化的原因：失效重算（SQL 编辑 / Manifest 补写）时没有服务端在线，正则兜底会丢掉
+   * parser 才能解析的写法（点号/引号组合、方言专有语法），导致边静默消失。
+   */
+  sqlRefs?: string[];
   /** 用户手工删掉过的推断边 pairKey，重建时跳过 */
   dismissed?: string[];
 }
@@ -112,6 +118,10 @@ export function lineageOf(node: LineageNodeLike | null | undefined): NodeLineage
   if (Array.isArray(record.dismissed)) {
     const dismissed = strArray(record.dismissed);
     if (dismissed.length > 0) lineage.dismissed = dismissed;
+  }
+  if (Array.isArray(record.sqlRefs)) {
+    const sqlRefs = strArray(record.sqlRefs);
+    if (sqlRefs.length > 0) lineage.sqlRefs = sqlRefs;
   }
   return lineage;
 }
@@ -196,19 +206,23 @@ export function computeLineage(node: LineageNodeLike, options: ComputeLineageOpt
     }
   }
 
-  return { v: 1, provides, refs, basis: basisOf(node) };
+  return { v: 1, provides, refs, basis: basisOf(node), ...(options.sqlRefs && options.sqlRefs.length > 0 ? { sqlRefs: options.sqlRefs } : {}) };
 }
 
 /**
- * 取节点血缘键（带失效检测）：已有 `data.lineage` 且 `basis` 与当前内容一致 → 复用（含
- * `dismissed` / `unresolved` 等旁路字段）；否则重算，旁路字段（`dismissed`）原样继承。
+ * 取节点血缘键（带失效检测）。
+ *
+ * **basis 一致 → 原样复用已有 key**（含 `unresolved` / `dismissed` / `sqlRefs`）：
+ * 不能在这里用正则重算 refs，否则服务端 parser 抽到的引用会在一次无关重算后丢掉。
+ *
+ * basis 不一致（SQL/Manifest/dfName 真的变了）→ 用**新内容**重算，并**丢弃旧 `sqlRefs`**：
+ * 那份名单属于旧 SQL，跨内容继承只会产生假证据（旧 SQL 的引用被当新 SQL 的）。
+ * 新内容若是服务端下发的，会带新的 `options.sqlRefs`；否则规矩回落到正则（精度降级，不造假）。
  */
 export function ensureLineage(node: LineageNodeLike, options: ComputeLineageOptions = {}): NodeLineage {
   const existing = lineageOf(node);
-  const fresh = computeLineage(node, options);
-  if (existing && existing.basis && existing.basis === fresh.basis) {
-    return { ...fresh, basis: existing.basis, ...(existing.unresolved ? { unresolved: existing.unresolved } : {}), ...(existing.dismissed ? { dismissed: existing.dismissed } : {}) };
-  }
+  if (existing && existing.basis && existing.basis === basisOf(node)) return existing;
+  const fresh = computeLineage(node, options.sqlRefs && options.sqlRefs.length > 0 ? { sqlRefs: options.sqlRefs } : {});
   return { ...fresh, ...(existing?.dismissed ? { dismissed: existing.dismissed } : {}) };
 }
 

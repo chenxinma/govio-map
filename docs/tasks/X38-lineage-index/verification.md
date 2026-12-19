@@ -142,3 +142,23 @@ npm run verify            # EXIT=0；脚本断言 887 逐项不变；verify:ui 1
 
 另修真：正则兜底误把 `read_csv(...)` 当表名（冒烟 sidecar 里 `df_v0e44e` 的 `unresolved` 曾出现 `df:read_csv`），
 已加 `(?![\w$.-])(?!\s*\()` 并补断言；`/api/execute-sql` 改为服务端 parser 下发 `lineage.sqlRefs`。
+
+## 8. PR #70 评审修正（独立复跑）
+
+评审三条「需要修」的修正验证（对应用例）：
+
+| 评审项 | 断言 |
+|---|---|
+| #1 `unresolved` 陈旧 | `lineage-store.test.ts`：report 先落地（unresolved 含 df_x）→ df_x 落地后**边出现且 unresolved 清掉 df_x**；再删 df_x → 提示回归 |
+| #2 dup 路径未接索引 | 先建无 manifest 的 df_b（无边）→ 同一 dfName 再收到带 manifest 的事件 → `df_a→df_b` 边与 `df:df_a` ref 都出现 |
+| #3 `sqlRefs` 丢失 | manifest.sql 无 `FROM`（正则抽不到）但服务端给 `sqlRefs=['df_a']` → 边成立；一次无关 Manifest 补写后边仍在 |
+| L1 写入目标当上游 | parser：`insert into df_new select * from df_a` → `['df_a']`；正则：`insert into df_x ...` → 只 `df_a`，`update df_x ...` → 不产边 |
+| L2 CTE 深度 | 上限 12 → 40（无单独用例，属防御性调整） |
+
+复跑：
+
+```bash
+npx vitest run     # 41 files / 576 tests
+npm run verify     # EXIT=0；脚本断言 887；verify:ui 14 files / 118 tests
+npm run build && npm run lint   # 全绿（lint 仅既有 TanStack warning）
+```

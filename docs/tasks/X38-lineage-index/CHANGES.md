@@ -55,3 +55,16 @@
 | `tests/ui/report-node-lineage.test.tsx`（新增） | 2 例：未解析上游标「未在画布」；旧节点（无 lineage 键）不加标记 |
 
 门槛复跑：`build` / `lint` / `verify` 全绿；vitest **41·569**、UI **14·118**、脚本断言 **887** 不变。
+
+## PR #70 评审修正（commit 见分支 head）
+
+| 文件 | 改动 |
+|---|---|
+| `src/utils/lineage-index.ts` | `NodeLineage.sqlRefs?`（持久化服务端 parser 名单）；`ensureLineage` basis 一致时**原样复用**（不再用正则覆盖 refs），basis 变更才重算并丢弃旧 `sqlRefs` |
+| `src/utils/lineage-keys.ts` | 正则只保留读侧关键字（`from/join/using`），`INTO/UPDATE` 写入目标不再当上游 |
+| `src/utils/sql-refs.ts` | parser 侧按 `tableList` 的 action 过滤写入侧（`insert/update/create/replace`）；CTE 收集深度 12 → 40 |
+| `src/store/canvas-store.ts` | 新增 `refreshLineageState()`（updateNodeData 与 dup 路径共用：重算 + 删失去证据的边 + 补建新证据边 + 回写 unresolved）；dup 路径接入索引；反向补边后清消费方 `unresolved`；`deleteNodes` 对称恢复未解析提示 |
+| `tests/integration/lineage-store.test.ts` | +4 例：反向补齐清 unresolved / 删上游提示回归 / dup 路径接索引 / sqlRefs 不丢 / 写入目标不产边 |
+| `tests/integration/lineage-index.test.ts` | +3 例：parser 与正则的写入侧过滤、`ensureLineage` 复用与丢弃语义 |
+
+门槛复跑：`build` / `lint` / `verify` 全绿；vitest **41·576**、UI **14·118**、脚本断言 **887** 不变。

@@ -296,3 +296,48 @@ describe("X38 紫虚线互不干扰", () => {
     expect(index.pairs.has(pairKey("a", "b"))).toBe(true);
   });
 });
+
+describe("X38 评审修正（PR #70 review）", () => {
+  it("L1：parser 的写入侧 action 不算上游（INSERT INTO / UPDATE / CREATE 目标）", () => {
+    expect(extractSqlRefs("insert into df_new select * from df_a").names).toEqual(["df_a"]);
+    expect(extractSqlRefs("create table df_new as select * from df_a").names).toEqual(["df_a"]);
+    expect(extractSqlRefs("update df_new set x = 1").names).toEqual([]);
+  });
+
+  it("L1：正则兜底同样剔除写入目标", () => {
+    expect(extractRefNamesByRegex("insert into df_x select * from df_a")).toEqual(["df_a"]);
+    expect(extractRefNamesByRegex("update df_x set a = (select max(a) from df_y)")).toEqual(["df_y"]);
+  });
+
+  it("ensureLineage：basis 一致时原样复用（含 sqlRefs / unresolved），不用正则重算覆盖", () => {
+    const node = dfNode("d", "df_out", { manifest: { sql: "select 1 as x" } });
+    const withLineage = {
+      ...node,
+      data: {
+        ...node.data,
+        lineage: {
+          v: 1,
+          provides: ["df:df_out"],
+          refs: [{ key: "df:df_a", via: "sql" }],
+          basis: computeLineage(node).basis,
+          sqlRefs: ["df_a"],
+          unresolved: ["df:df_a"],
+        },
+      },
+    };
+    const reused = ensureLineage(withLineage);
+    expect(reused.refs).toEqual([{ key: "df:df_a", via: "sql" }]);
+    expect(reused.sqlRefs).toEqual(["df_a"]);
+    expect(reused.unresolved).toEqual(["df:df_a"]);
+    // 内容变了（SQL 改了）→ 用新内容重算；旧 sqlRefs 属于旧 SQL，必须丢弃（不造假证据）
+    const edited = { ...withLineage, data: { ...withLineage.data, manifest: { sql: "select * from df_b" } } };
+    const recomputed = ensureLineage(edited);
+    expect(recomputed.sqlRefs).toBeUndefined();
+    expect(recomputed.refs.map((r) => r.key)).toContain("df:df_b");
+    expect(recomputed.refs.map((r) => r.key)).not.toContain("df:df_a");
+    // 服务端下发新 sqlRefs 时以服务端为准
+    const withFresh = ensureLineage(edited, { sqlRefs: ["df_c"] });
+    expect(withFresh.sqlRefs).toEqual(["df_c"]);
+    expect(withFresh.refs.map((r) => r.key)).toContain("df:df_c");
+  });
+});
