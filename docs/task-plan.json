@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roadmap": "docs/ROADMAP.md",
-  "updatedAt": "2026-12-19T10:40:00+08:00",
+  "updatedAt": "2026-12-19T11:10:00+08:00",
   "statusFlow": [
     "pending",
     "in_progress",
@@ -816,6 +816,100 @@
           "at": "2026-12-19T10:40:00+08:00",
           "by": "main-session",
           "note": "验收通过（PR #70 用户合并，merge commit 8de3d49）。合并态 main 独立复跑：npm run build=0 / lint=0（仅既有 TanStack warning）/ verify=0，脚本断言 887 逐项不变，vitest 41·576，UI 14·118，与分支基线一致；PR CI「build + lint + verify」与 GitGuardian 均 pass。抽查 4 处关键声明：① canvas-store.ts:409 声明边门控 hasEvidenceIntoNew（无证据入边才落，扇出收窄）；② canvas-store.ts:493 reverseTargets（反向补边后清消费方 unresolved）；③ lineage-index.ts:332 resolveProvider 唯一命中 + index.parents 全仓仅写入、零读取（不传递的结构性保证）+ :448 assertDirectEvidence 闸门；④ sql-refs.ts:19/128 WRITE_ACTIONS 剔除写入侧 + lineage-keys.ts:146 正则只认 from/join/using。结论：X38 交付与设计一致（四条家族 F1-F4、紫虚线零改动），验收通过。"
+        }
+      ]
+    },
+    {
+      "id": "X39",
+      "title": "血缘闸门进 CI + 一次性 reconcile 入口：assertDirectEvidence 进 verify 脚本链，旧画布/旧手搓边可一键补齐与升级",
+      "status": "pending",
+      "kr": null,
+      "dependsOn": [
+        "X38"
+      ],
+      "note": "来源：X38 遗留 §14-11（闸门只在单测，绕过索引手搓边时 CI 不红——上一版 `edge-<sql>-<df>` 就是实例）与 §14-2（#70 之前的历史 sidecar 无 data.lineage，且遗留的灰色手搓边无 lineageKind、占住 pair 让新推断边不再建）。目标：把「不传递/唯一命中/形状守卫」从单测提升为 CI 闸门，并给历史画布一个显式的一次性补齐入口（默认不自动跑，避免旧画布突然长边）。",
+      "scope": [
+        "新增 scripts/verify-lineage.ts：对真实画布夹具（复用 scripts/verify-export-report.ts 的 NODES/EDGES 型夹具 + 各 integration 画布）跑 assertDirectEvidence；内置负例自测（注入 df_a→df_c 必须报违规），保证闸门本身不会静默失效",
+        "package.json 增 verify:lineage 并接入 verify 链；verificationBaseline 脚本数同步（887 → 887+N）",
+        "reconcile 入口：暴露 store action reconcileFlowEdges（全画布重建索引 + 补建缺失证据边，幂等、尊重 dismissed、禁环、不碰紫虚线），按用户选定的交互入口接出（工具栏按钮 / 斜杠命令二选一，需产品确认）",
+        "旧画布遗留边升级：无 data.lineageKind 的手搓边（`edge-<src>-<tgt>`）在 reconcile 时按 F4/F1 证据重建为 lineageEdge 形状；无证据可依的历史边保持不动（不删除用户既有图）",
+        "验证：新断言全绿、既有 887 项脚本断言零回归、vitest 零回归；代码改动走 PR 由用户合并"
+      ],
+      "acceptance": [
+        "verify:lineage 可用且负例（传递边）必红：故意构造 df_a→df_c 时脚本退出码非 0 并打印违规边",
+        "reconcile 幂等：同一画布跑两次边集完全一致；dismissed 的 pair 不复活；成环被丢弃；Chart/Report 的 inferred/declared 标记不被改写",
+        "旧画布（#70 前 sidecar）经一次 reconcile 后：可解析的上游补出绿边，旧 `edge-<src>-<tgt>` 按证据升级为 lineageEdge 形状（样式/Handle/动画与既有绿边一致），不可解析的保持原样",
+        "紫虚线零回归（semanticRefs / tableRelations 产出集合与断言逐字一致）；build/lint/verify 全绿；PR 由用户合并"
+      ],
+      "outputDir": "docs/tasks/X39-lineage-gate/",
+      "history": [
+        {
+          "status": "pending",
+          "at": "2026-12-19T11:10:00+08:00",
+          "by": "main-session",
+          "note": "立项。X38 验收后遗留归口：闸门进 CI（防手搓边回归）+ 历史画布一次性 reconcile 入口（含旧手搓边升级）。交互入口待产品确认。"
+        }
+      ]
+    },
+    {
+      "id": "X40",
+      "title": "导出报告渲染血缘证据：每条绿线带 evidence（键+via）并区分 inferred / declared，未解析上游在附录可见",
+      "status": "pending",
+      "kr": null,
+      "dependsOn": [
+        "X38"
+      ],
+      "note": "来源：X38 遗留 §14-10。X38 已把 `edge.data.lineage = {flow, evidence:[{key,via}]}` 落进节点/边，但交付报告（单文件 HTML）仍然只画线、不解释「凭什么连」。治理场景下无法自证的血缘线等于没有：评审/审计看到一条绿线时无法判断它来自 SQL 证据、sourceDfs 还是用户引用声明。",
+      "scope": [
+        "src/utils/export-report.ts：血缘 SVG 边悬停/附录列出 evidence（键 + via 文案映射：sql / sourceDfs / sourceDf / sourceRefs / sqlEqual），并按 flow 区分 inferred（推断）与 declared（引用声明）标注",
+        "报告节点卡片：sourceRefs 里 lineage.unresolved 的条目显示「未在画布」（与画布 ReportNode 的行为对齐）",
+        "图例与样式纪律：不改既有 green/semantic 颜色与线型（样式唯一来源 lineage.ts APPEARANCE），只加文字标注；导出仍是同输入同输出（纯函数）",
+        "验证：verify:export 增加断言「推断边在导出 HTML 里带 evidence 且 flow 可辨识」「声明边不被误标为推断」「未解析上游在附录可见」；现有 148 项断言零回归",
+        "verificationBaseline 同步；代码改动走 PR 由用户合并"
+      ],
+      "acceptance": [
+        "导出 HTML 中每条 inferred 边可读到 evidence 键与 via 文案；declared 边标注为「引用声明」而非「推断」",
+        "report 节点未解析上游在导出中可见（与画布一致），不会出现「有标签没线也没说明」",
+        "样式零回归：绿/紫两类边的颜色、线型、动画与 X38 前逐字一致（只加标注文字）",
+        "verify:export 新断言 + 既有断言全绿；build/lint/verify 全绿；PR 由用户合并"
+      ],
+      "outputDir": "docs/tasks/X40-export-lineage-evidence/",
+      "history": [
+        {
+          "status": "pending",
+          "at": "2026-12-19T11:10:00+08:00",
+          "by": "main-session",
+          "note": "立项。X38 遗留 §14-10：交付报告缺 evidence 展示与 inferred/declared 区分，影响血缘线的可审计性。纯展示层，不动推理。"
+        }
+      ]
+    },
+    {
+      "id": "X41",
+      "title": "explore 降级标签修正：`--dataframes` 参数优先透传为 report.sourceRefs，消除 correlation 报告孤立",
+      "status": "pending",
+      "kr": null,
+      "dependsOn": [
+        "X38"
+      ],
+      "note": "来源：X38 遗留 §14-5。`handleExploreResult` 在带 `--dataframes` 时已有参数分支，但后端 stdout 解析失败/走降级时改用 extractExploreSources()，标签取自 CLI 结果里的 table1/table2（未必等于画布 dfName）→ F3（df→report）拿不到边，correlation 报告节点孤立。改法在服务端一处分支，成本约半小时。",
+      "scope": [
+        "server/extensions/govio-canvas.ts handleExploreResult：`--dataframes` 参数存在时优先用它构造 sourceRefs（与 compare 的 --source/--target 行为对齐）；仅在无参数时保留 extractExploreSources 降级",
+        "标签归一化：参数值原样保留（不猜测、不改写），交由前端 df 键归一化处理",
+        "验证：新增断言覆盖「有参数 → report refs = 参数名并可命中画布 df」「无参数 → 行为与现状逐字一致」；既有 887 项脚本断言零回归",
+        "代码改动走 PR 由用户合并"
+      ],
+      "acceptance": [
+        "带 `--dataframes a,b` 的 explore：report.sourceRefs 恰为 a、b（顺序保持），画布上有同名 df 时 F3 边成立",
+        "不带参数：sourceRefs 仍由 extractExploreSources 产出，行为与任务前逐字一致",
+        "build/lint/verify 全绿，断言数变化同步 verificationBaseline；PR 由用户合并"
+      ],
+      "outputDir": "docs/tasks/X41-explore-refs/",
+      "history": [
+        {
+          "status": "pending",
+          "at": "2026-12-19T11:10:00+08:00",
+          "by": "main-session",
+          "note": "立项。X38 遗留 §14-5：explore 降级路径的标签质量导致 correlation 报告孤立，服务端一处分支即可修。"
         }
       ]
     }

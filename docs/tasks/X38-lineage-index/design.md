@@ -427,25 +427,25 @@ R(df_sales) 被引用；回合产出 df1、df2、chart
 
 1. ~~`sqlQuery → dataFrame` 是否另立任务~~ → **本期已纳入（F4）**。待观察项：
    归一化只做剥注释/空白/大小写/尾分号，语义等价但写法不同（别名重命名、列重排）不会命中 —— 宁漏不误。
-2. **旧画布（本任务上线前的 sidecar）**：无 `data.lineage`，需一次性重建（服务端“重新索引”或前端懒加载
+2. **旧画布（本任务上线前的 sidecar）**（→ 已立项 **X39**）：无 `data.lineage`，需一次性重建（服务端“重新索引”或前端懒加载
    parser + `reconcileFlowEdges`）。本期未暴露入口（避免历史画布突然长边）—— 待产品决定交互位置。
 3. **手工编辑 SQL 的节点**：`updateNodeData` 会立即失效重算（零依赖正则通道），但正则抽名比 parser 保守；
    下次节点创建时若带上 `event.lineage.sqlRefs` 才会升到 parser 精度。不影响正确性（只影响边境覆盖面）。
 4. **完全无证据的 report/结论节点**：无 refs 且回合无引用时仍会悬空（符合 I1）。要兜住只能做
    「回合分组 / 虚拟节点」，属产品级决策，不在本期。
-5. **`explore` 降级路径的标签质量**：`extractExploreSources()` 从 CLI **结果**里抽 `table1/table2`，
+5. **`explore` 降级路径的标签质量**（→ 已立项 **X41**）：`extractExploreSources()` 从 CLI **结果**里抽 `table1/table2`，
    与画布 `dfName` 未必一致 → 那些 report 可能拿不到边。修法在服务端（把 `--dataframes` 参数透传成
    `sourceRefs`，`govio-canvas.ts` 已有参数分支），可作为小修补，不在本期。
-6. **归一化管道同源**：服务端与前端共用 `src/utils/sql-refs.ts` / `lineage-keys.ts`（前者只服务端导入）；
+6. ~~**归一化管道同源**~~（已确认只有一份实现，伪遗留，关闭）：服务端与前端共用 `src/utils/sql-refs.ts` / `lineage-keys.ts`（前者只服务端导入）；
    实现时确认只有一份实现（无本地分叉）。
 7. **同一 dfName 在画布上出现两个节点**（历史遗留/bundle 合并）：该 df 的所有引用变成歧义 → 不建边。
    宁可漏连；是否需要 UI 提示「df 键冲突」待定。
 8. ~~`turnId` 协议~~ → **未采用**（§9.2）：链根 ⇔ 无证据入边，无需回合分组。
 9. **扇出修正的视觉变化**：`R→df2`/`R→chart` 会消失（信息以链根那一条绿声明边 + 徽标保留）。
    本期按默认口径上线，未留过渡开关。
-10. **导出报告尚未展示 `evidence`**：边已带 `edge.data.lineage.evidence`（key + via），但导出 HTML 的
+10. **导出报告尚未展示 `evidence`**（→ 已立项 **X40**）：边已带 `edge.data.lineage.evidence`（key + via），但导出 HTML 的
     血缘图与附录 A 还没渲染“凭什么连这条”；属展示层小修补，不在本期。
-11. **`assertDirectEvidence` 只进单测，未进 `npm run verify` 脚本链**：本期用 vitest 断言扣住；
+11. **`assertDirectEvidence` 只进单测，未进 `npm run verify` 脚本链**（→ 已立项 **X39**）：本期用 vitest 断言扣住；
     若要变成 CI 脚本门禁，需新增 `verify:lineage` 并同步 `verificationBaseline`（本期未动脚本数）。
 
 ## 15. 实施拆分（实际交付：单 PR）
