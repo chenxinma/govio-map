@@ -4,6 +4,8 @@ import { Quote, GitCompare, TrendingUp, Trash2 } from 'lucide-react';
 import type { ReportNodeData } from '../../types';
 import { useCanvasStore } from '../../store/canvas-store';
 import { useReadOnlyCanvas } from '../../hooks/useReadOnlyCanvas';
+import { dfKey } from '../../utils/lineage-keys';
+import { lineageOf } from '../../utils/lineage-index';
 
 function parseMarkdown(text: string): React.ReactNode[] {
   const lines = text.split('\n');
@@ -123,6 +125,9 @@ function ReportNode({ data, id }: NodeProps) {
   const borderColor = nodeData.reportType === 'correlation'
     ? 'border-l-violet-400'
     : 'border-l-warning';
+  // X38：上游 DataFrame 不在画布上时（`lineage.unresolved`）标注出来 —— 否则用户会看到
+  // 「报告有两个上游标签，却只连了一条线」，无从判断是漏连还是对象本就不在画布上。
+  const unresolvedRefs = new Set(lineageOf({ id, data: nodeData })?.unresolved ?? []);
   // console.log(nodeData);
   return (
     <div className="w-[380px] rounded-lg border border-border-default bg-bg-card overflow-hidden">
@@ -132,11 +137,19 @@ function ReportNode({ data, id }: NodeProps) {
           <span className="text-sm font-medium text-text-primary">{nodeData.title}</span>
         </div>
         <div className="flex items-center gap-1.5">
-          {nodeData.sourceRefs.map((ref) => (
-            <span key={ref.label} className="text-[10px] px-1.5 py-0.5 rounded bg-bg-surface text-text-muted font-mono border border-border-subtle">
-              {ref.label}
-            </span>
-          ))}
+          {nodeData.sourceRefs.map((ref) => {
+            const missing = unresolvedRefs.has(dfKey(ref.label) ?? '');
+            return (
+              <span
+                key={ref.label}
+                title={missing ? '该 DataFrame 不在画布上，因此没有上游连线' : undefined}
+                className={`text-[10px] px-1.5 py-0.5 rounded bg-bg-surface font-mono border ${missing ? 'text-text-dim border-dashed border-border-subtle' : 'text-text-muted border-border-subtle'}`}
+              >
+                {ref.label}
+                {missing ? ' ·未在画布' : ''}
+              </span>
+            );
+          })}
         </div>
       </div>
 

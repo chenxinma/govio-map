@@ -4,6 +4,17 @@ import type { Node, Edge, Connection, OnNodesChange, OnEdgesChange } from '@xyfl
 import { addEdge, applyNodeChanges, applyEdgeChanges, Position } from '@xyflow/react';
 import type { CanvasNodeData, DataFrameNodeData, ReferencedNode, RerunRecord, SemanticRef } from '../types';
 import { lineageEdge, withSemanticHandles } from '../utils/lineage';
+import {
+  lineageOf,
+  pairKey,
+  planFlowEdges,
+  providersOf,
+  rebuildLineageIndex,
+  unresolvedRefs,
+  upsertLineageNode,
+  type FlowEdgeCandidate,
+  type LineageRef,
+} from '../utils/lineage-index';
 import { apiBaseFrom } from '../utils/share-link';
 import { tableSemanticEdgeCandidates } from '../utils/table-relations';
 import { relationEdgeLabel } from '../utils/table-relations-ui';
@@ -33,6 +44,80 @@ function withoutKey<T>(map: Record<string, T>, key: string): Record<string, T> {
   const next = { ...map };
   delete next[key];
   return next;
+}
+
+/** X38 推断边的标记：`flow:'inferred'` 让 UI/导出/闸门与声明边区分；evidence 是建边依据 */
+export function inferredFlowEdge(candidate: FlowEdgeCandidate): Edge {
+  const edge = lineageEdge('data', {
+    id: `e-${candidate.sourceId}-${candidate.targetId}`,
+    source: candidate.sourceId,
+    target: candidate.targetId,
+  });
+  return { ...edge, data: { ...edge.data, lineage: { flow: 'inferred', evidence: candidate.evidence } } };
+}
+
+/** X38 声明边（用户/模型引用）：形状与推断边相同，只换 flow；它不吃 `assertDirectEvidence` 闸门 */
+export function declaredFlowEdge(sourceId: string, targetId: string): Edge {
+  const edge = lineageEdge('data', { id: `e-${sourceId}-${targetId}`, source: sourceId, target: targetId });
+  return { ...edge, data: { ...edge.data, lineage: { flow: 'declared', evidence: [] as LineageRef[] } } };
+}
+
+/**
+ * X38：重算某节点的血缘键并同步绿边（`updateNodeData` 与「同 dfName 重跑」共用）。
+ *
+ * - 失效重算走 `ensureLineage`（`basis` 一致则原样复用，含 `unresolved` / `dismissed` / `sqlRefs`）；
+ * - 只删「失去证据」的推断**入**边；
+ * - 补建新出现的证据边（F4 乱序、反向补齐）；
+ * - 回写最新的 `unresolved`。紫虚线（`lineageKind:'semantic'`）不参与。
+ */
+function refreshLineageState(nodes: Node[], edges: Edge[], nodeId: string): { nodes: Node[]; edges: Edge[] } {
+  if (!nodes.some((n) => n.id === nodeId)) return { nodes, edges };
+  const index = rebuildLineageIndex(nodes, edges);
+  const lineage = index.byNode.get(nodeId);
+  if (!lineage) return { nodes, edges };
+  const unresolved = unresolvedRefs(index, nodeId);
+  const nextNodes = nodes.map((n) =>
+    n.id === nodeId
+      ? { ...n, data: { ...n.data, lineage: { ...lineage, ...(unresolved.length > 0 ? { unresolved } : {}) } } }
+      : n
+  );
+  const kept = edges.filter((edge) => {
+    const flow = (edge.data as Record<string, unknown> | undefined)?.lineage;
+    if (!flow || typeof flow !== 'object' || (flow as Record<string, unknown>).flow !== 'inferred') return true;
+    if (edge.target !== nodeId) return true;
+    return lineage.refs.some((ref) => {
+      const providers = providersOf(index, ref.key);
+      return providers.length === 1 && providers[0] === edge.source;
+    });
+  });
+  const planned = planFlowEdges(index, nextNodes, kept, nodeId, { dismissed: lineage.dismissed ?? [] });
+  const covered = new Set(kept.map((edge) => pairKey(edge.source, edge.target)));
+  const additions = planned
+    .filter((candidate) => !covered.has(pairKey(candidate.sourceId, candidate.targetId)))
+    .map((candidate) => inferredFlowEdge(candidate));
+  return { nodes: nextNodes, edges: additions.length > 0 ? [...kept, ...additions] : kept };
+}
+
+/**
+ * X38：用户删掉一条**推断**边时，把节点对记进消费方节点的 `lineage.dismissed`，
+ * 重建 / 重跑标定都不再复活它（协议无需扩展：随 canvas sidecar 走）。
+ */
+function withDismissedEdges(nodes: Node[], removedEdges: Edge[]): Node[] {
+  const dismissals = new Map<string, string[]>();
+  for (const edge of removedEdges) {
+    const flow = (edge.data as Record<string, unknown> | undefined)?.lineage;
+    if (!flow || typeof flow !== 'object' || (flow as Record<string, unknown>).flow !== 'inferred') continue;
+    const pair = pairKey(edge.source, edge.target);
+    dismissals.set(edge.target, [...(dismissals.get(edge.target) ?? []), pair]);
+  }
+  if (dismissals.size === 0) return nodes;
+  return nodes.map((node) => {
+    const pairs = dismissals.get(node.id);
+    if (!pairs) return node;
+    const lineage = lineageOf(node) ?? { v: 1 as const, provides: [], refs: [] };
+    const dismissed = [...new Set([...(lineage.dismissed ?? []), ...pairs])];
+    return { ...node, data: { ...node.data, lineage: { ...lineage, dismissed } } };
+  });
 }
 
 interface CanvasStore {
@@ -91,7 +176,17 @@ export const useCanvasStore = create<CanvasStore>()(
   },
 
   onEdgesChange: (changes) => {
-    set({ edges: applyEdgeChanges(changes, get().edges) });
+    const { nodes, edges } = get();
+    const nextEdges = applyEdgeChanges(changes, edges);
+    const removedIds = new Set<string>();
+    for (const change of changes) {
+      if (change.type === 'remove' && 'id' in change && change.id) removedIds.add(change.id);
+    }
+    const removed = edges.filter((edge) => edge.id && removedIds.has(edge.id));
+    set({
+      edges: nextEdges,
+      ...(removed.length > 0 ? { nodes: withDismissedEdges(nodes, removed) } : {}),
+    });
   },
 
   onConnect: (connection) => {
@@ -170,44 +265,46 @@ export const useCanvasStore = create<CanvasStore>()(
             (n.data as unknown as DataFrameNodeData).dfName === (event.dfName || ""),
         );
         if (dupDf) {
-          // 已有节点还没有 Manifest（先由 restoreCanvas / show-dataframe 建节点，
-          // 或本功能上线前的历史 sidecar）时回填，保证去重不丢留痕。
-          // 已有 Manifest 则不覆盖：同一 dfName 重跑的差异属于 T1.2 漂移对比职责。
+          // 已有 Manifest 不覆盖（同一 dfName 重跑的差异属 T1.2 漂移对比职责）；缺失才回填。
           const dupData = dupDf.data as unknown as DataFrameNodeData;
-          if (event.manifest && !dupData.manifest) {
-            const manifest = event.manifest;
-            set((state) => ({
-              nodes: state.nodes.map((n) =>
-                n.id === dupDf.id ? { ...n, data: { ...n.data, manifest } } : n
-              ),
-            }));
-          }
-          // Duplicate dfName — still create edges from sourceRefs so lineage is
-          // preserved (e.g. after restoreCanvas or govio_show_dataframe created
-          // the node without sourceRefs).
+          const seeded =
+            event.manifest && !dupData.manifest
+              ? get().nodes.map((n) =>
+                  n.id === dupDf.id ? { ...n, data: { ...n.data, manifest: event.manifest } } : n
+                )
+              : get().nodes;
+          // X38：dup 路径也必须接进血缘索引（restore / show-dataframe 先建节点、后重跑是常见路径）：
+          // 重算血缘键 → 只删失去证据的推断边 → 补建新出现的证据边（F1 的 SQL 兜底、F4 反向补齐）。
+          const refreshed = refreshLineageState(seeded, get().edges, dupDf.id);
+          const refreshedDup = lineageOf(refreshed.nodes.find((n) => n.id === dupDf.id) ?? null);
+          const dismissed = new Set(refreshedDup?.dismissed ?? []);
+          let nextEdges = refreshed.edges;
+          // 存量 sourceRefs label 匹配（非 df 目标 = sourceTable 的既有通路，范围外保持不动）
           if (event.sourceRefs && event.sourceRefs.length > 0) {
-            set((state) => {
-              const addEdges: Edge[] = [];
-              for (const ref of event.sourceRefs!) {
-                const sourceNode = state.nodes.find((n) => {
-                  const d = n.data as unknown as CanvasNodeData;
-                  return (
-                    d.title === ref.label ||
-                    ("tableName" in d && d.tableName === ref.label) ||
-                    ("dfName" in d && d.dfName === ref.label)
-                  );
-                });
-                if (sourceNode && !state.edges.some((e) => e.id === `e-${sourceNode.id}-${dupDf.id}`)) {
-                  addEdges.push(lineageEdge("data", {
-                    id: `e-${sourceNode.id}-${dupDf.id}`,
-                    source: sourceNode.id,
-                    target: dupDf.id,
-                  }));
-                }
-              }
-              return addEdges.length > 0 ? { edges: [...state.edges, ...addEdges] } : {};
-            });
+            const addEdges: Edge[] = [];
+            for (const ref of event.sourceRefs) {
+              const sourceNode = refreshed.nodes.find((n) => {
+                const d = n.data as unknown as CanvasNodeData;
+                return (
+                  d.title === ref.label ||
+                  ("tableName" in d && d.tableName === ref.label) ||
+                  ("dfName" in d && d.dfName === ref.label)
+                );
+              });
+              if (!sourceNode) continue;
+              const pair = pairKey(sourceNode.id, dupDf.id);
+              if (dismissed.has(pair)) continue;
+              if (nextEdges.some((e) => pairKey(e.source, e.target) === pair)) continue;
+              if (addEdges.some((e) => pairKey(e.source, e.target) === pair)) continue;
+              addEdges.push(lineageEdge("data", {
+                id: `e-${sourceNode.id}-${dupDf.id}`,
+                source: sourceNode.id,
+                target: dupDf.id,
+              }));
+            }
+            if (addEdges.length > 0) nextEdges = [...nextEdges, ...addEdges];
           }
+          set({ nodes: refreshed.nodes, edges: nextEdges });
           return;
         }
         newNode = {
@@ -288,20 +385,38 @@ export const useCanvasStore = create<CanvasStore>()(
         return;
     }
 
-    // Auto-create edges from referenced nodes
+    // ── 血缘建边（X38，见 docs/tasks/X38-lineage-index/design.md）─────────────────
+    // 先跑**证据边**（F1 df→df / F2 df→chart / F3 df→report / F4 sqlQuery→df，索引唯一命中）；
+    // 再跑**声明边**（referencedNodes），但只在本节点拿不到任何证据入边时才建 —— 这就是
+    // R1「证据优先」与 R2「只连链根」的可判定形式（无证据入边 ⇔ 回合证据链的根）。
+    // 紫虚线（semanticRefs / tableRelations）两个块原样保留在下面，本期零改动。
     const newEdges: Edge[] = [];
-    if (event.referencedNodes) {
+    const candidateNode = { id: nodeId, data: newNode.data };
+    const index = rebuildLineageIndex(nodes, edges);
+    const eventSqlRefs = event.lineage?.sqlRefs;
+    const lineage = upsertLineageNode(
+      index,
+      candidateNode,
+      eventSqlRefs && eventSqlRefs.length > 0 ? { sqlRefs: eventSqlRefs } : {},
+    );
+    const flowCandidates = planFlowEdges(index, [...nodes, candidateNode], edges, nodeId, {
+      dismissed: lineage.dismissed ?? [],
+    });
+    for (const candidate of flowCandidates) newEdges.push(inferredFlowEdge(candidate));
+
+    // 声明边：本节点已有证据入边（含反向补齐后的任何绿边）时不建，避免「引用 R 后一回合
+    // 每个节点都连 R」的扇出；无证据时按引用建边（只连根，不传递）。
+    const hasEvidenceIntoNew = flowCandidates.some((candidate) => candidate.targetId === nodeId);
+    if (!hasEvidenceIntoNew && event.referencedNodes) {
       for (const ref of event.referencedNodes) {
-        if (nodes.some((n) => n.id === ref.nodeId)) {
-          newEdges.push(lineageEdge("data", {
-            id: `e-${ref.nodeId}-${nodeId}`,
-            source: ref.nodeId,
-            target: nodeId,
-          }));
-        }
+        if (ref.nodeId === nodeId) continue;
+        if (!nodes.some((n) => n.id === ref.nodeId)) continue;
+        newEdges.push(declaredFlowEdge(ref.nodeId, nodeId));
       }
     }
-    // Match sourceRefs labels to canvas nodes for any node type that carries them
+
+    // sourceRefs label 匹配（存量通路）：df 目标已由证据边接管，这里改成「同一节点对已覆盖
+    // 就跳过」，因此实际只对 sourceTable 目标生效（范围外的既有行为，原样保留）。
     if (event.sourceRefs) {
       for (const ref of event.sourceRefs) {
         const matched = nodes.find((n) => {
@@ -312,13 +427,14 @@ export const useCanvasStore = create<CanvasStore>()(
             ("dfName" in d && d.dfName === ref.label)
           );
         });
-        if (matched && !newEdges.some((e) => e.source === matched.id)) {
-          newEdges.push(lineageEdge("data", {
-            id: `e-${matched.id}-${nodeId}`,
-            source: matched.id,
-            target: nodeId,
-          }));
-        }
+        if (!matched) continue;
+        const pair = pairKey(matched.id, nodeId);
+        if (newEdges.some((e) => pairKey(e.source, e.target) === pair)) continue;
+        newEdges.push(lineageEdge("data", {
+          id: `e-${matched.id}-${nodeId}`,
+          source: matched.id,
+          target: nodeId,
+        }));
       }
     }
 
@@ -367,8 +483,30 @@ export const useCanvasStore = create<CanvasStore>()(
 
     const allEdges = [...edges, ...newEdges];
     const pos = positionNewNode(nodes, newNode, newEdges);
-    const positionedNode = { ...newNode, position: pos, sourcePosition: Position.Right, targetPosition: Position.Left };
-    set({ nodes: [...nodes, positionedNode], edges: allEdges });
+    // X38：血缘键写进节点自述（`data.lineage`，随 sidecar / 导出 / bundle 持久化），
+    // 未命中的 df 引用记进 `unresolved` 供 UI/导出说明「引用了未上画布的对象」。
+    const unresolved = unresolvedRefs(index, nodeId);
+    const nodeData = { ...newNode.data, lineage: { ...lineage, ...(unresolved.length > 0 ? { unresolved } : {}) } };
+    const positionedNode = { ...newNode, data: nodeData, position: pos, sourcePosition: Position.Right, targetPosition: Position.Left };
+    // X38：反向补齐后要清掉消费方陈旧的 `unresolved` —— 否则会出现「有了连线却仍显示
+    // “未在画布”」（评审 #1：ReportNode 读的是这个持久化字段）。只动本次新接上边的消费方。
+    const reverseTargets = new Set(
+      flowCandidates.filter((candidate) => candidate.targetId !== nodeId).map((candidate) => candidate.targetId),
+    );
+    const refreshedNodes =
+      reverseTargets.size > 0
+        ? nodes.map((n) => {
+            if (!reverseTargets.has(n.id)) return n;
+            const consumerLineage = index.byNode.get(n.id);
+            if (!consumerLineage) return n;
+            const remaining = unresolvedRefs(index, n.id);
+            const nextLineage = { ...consumerLineage };
+            if (remaining.length > 0) nextLineage.unresolved = remaining;
+            else delete (nextLineage as { unresolved?: string[] }).unresolved;
+            return { ...n, data: { ...n.data, lineage: nextLineage } };
+          })
+        : nodes;
+    set({ nodes: [...refreshedNodes, positionedNode], edges: allEdges });
   },
 
   subscribeToCanvas: () => {
@@ -537,26 +675,64 @@ export const useCanvasStore = create<CanvasStore>()(
   },
 
   updateNodeData: (nodeId, data) => {
-    set({
-      nodes: get().nodes.map((n) =>
+    set((state) => {
+      const patched = state.nodes.map((n) =>
         n.id === nodeId ? { ...n, data: { ...n.data, ...data } } : n
-      ),
+      );
+      const patch = data as Record<string, unknown>;
+      // X38：SQL / Manifest / df / 引用变化 → 血缘键失效重算，并只删掉**失去证据**的推断边
+      const affectsLineage =
+        'sql' in patch || 'manifest' in patch || 'sourceDf' in patch || 'sourceRefs' in patch || 'dfName' in patch;
+      if (!affectsLineage || !patched.some((n) => n.id === nodeId)) return { nodes: patched };
+      return refreshLineageState(patched, state.edges, nodeId);
     });
   },
 
   deleteNodes: (nodeIds) => {
     const idSet = new Set(nodeIds);
+    const { nodes, edges } = get();
+    const remainingNodes = nodes.filter((n) => !idSet.has(n.id));
+    const remainingEdges = edges.filter((e) => !idSet.has(e.source) && !idSet.has(e.target));
+    // X38：删掉上游 df 后，本来已接上线的消费方要重新出现「未在画布」提示（与反向补齐对称）。
+    const removedKeys = new Set(
+      nodes.filter((n) => idSet.has(n.id)).flatMap((n) => lineageOf(n)?.provides ?? []),
+    );
+    let finalNodes = remainingNodes;
+    if (removedKeys.size > 0) {
+      const touched = remainingNodes.filter((n) =>
+        (lineageOf(n)?.refs ?? []).some((ref) => removedKeys.has(ref.key)),
+      );
+      if (touched.length > 0) {
+        const index = rebuildLineageIndex(remainingNodes, remainingEdges);
+        const touchedIds = new Set(touched.map((n) => n.id));
+        finalNodes = remainingNodes.map((n) => {
+          if (!touchedIds.has(n.id)) return n;
+          const lineage = index.byNode.get(n.id);
+          if (!lineage) return n;
+          const unresolved = unresolvedRefs(index, n.id);
+          const nextLineage = { ...lineage };
+          if (unresolved.length > 0) nextLineage.unresolved = unresolved;
+          else delete (nextLineage as { unresolved?: string[] }).unresolved;
+          return { ...n, data: { ...n.data, lineage: nextLineage } };
+        });
+      }
+    }
     set({
-      nodes: get().nodes.filter((n) => !idSet.has(n.id)),
-      edges: get().edges.filter((e) => !idSet.has(e.source) && !idSet.has(e.target)),
+      nodes: finalNodes,
+      edges: remainingEdges,
       previewPanels: get().previewPanels.filter((p) => !idSet.has(p.nodeId)),
       referencedNodes: get().referencedNodes.filter((r) => !idSet.has(r.nodeId)),
     });
   },
 
   deleteEdges: (edgeIds) => {
+    const { nodes, edges } = get();
     const idSet = new Set(edgeIds);
-    set({ edges: get().edges.filter((e) => !idSet.has(e.id)) });
+    const removed = edges.filter((edge) => edge.id && idSet.has(edge.id));
+    set({
+      edges: edges.filter((e) => !idSet.has(e.id)),
+      ...(removed.length > 0 ? { nodes: withDismissedEdges(nodes, removed) } : {}),
+    });
   },
 
   clearCanvas: () => {

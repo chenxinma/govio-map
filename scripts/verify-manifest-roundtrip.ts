@@ -341,7 +341,15 @@ console.log("\n[5] store -> canvas_save -> loadCanvas -> hydrateSession");
       (saved.nodes.find((n) => n.id === nodeId)?.data as { manifest?: AnalysisManifest }).manifest;
     const dfNodeId = saved.nodes.find((n) => (n.data as { type?: string }).type === "dataFrame")?.id ?? "";
     const sqlNodeId = saved.nodes.find((n) => (n.data as { type?: string }).type === "sqlQuery")?.id ?? "";
-    check("store 创建了 sqlQuery + dataFrame 节点", saved.nodes.length === 2 && saved.edges.length === 0);
+    // X38：同一段 SQL 的 sqlQuery 与 dataFrame 现在会自动建 F4 证据边（归一化 SQL 相等），
+    // 因此边数 0 → 1；这里同时兼作 F4 的链路回归断言。
+    check(
+      "store 创建了 sqlQuery + dataFrame 节点（X38 F4：同源 SQL 建 sqlQuery→dataFrame 边）",
+      saved.nodes.length === 2 &&
+        saved.edges.length === 1 &&
+        saved.edges[0].source === sqlNodeId &&
+        saved.edges[0].target === dfNodeId,
+    );
     check("dataFrame node.data.manifest 已写入", JSON.stringify(nodeManifest(dfNodeId)) === JSON.stringify(dfManifest));
     check("sqlQuery node.data.manifest 已写入", JSON.stringify(nodeManifest(sqlNodeId)) === JSON.stringify(sqlManifest));
 

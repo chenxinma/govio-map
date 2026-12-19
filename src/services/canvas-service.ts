@@ -34,6 +34,11 @@ export interface CanvasEvent {
   /** 图谱查询降级原因（仅 degraded 时写键） */
   tableRelationsError?: string;
   referencedNodes?: Array<{ nodeId: string; label: string }>;
+  /**
+   * X38：服务端用 `node-sql-parser` 解析出的 SQL 引用名（去引号/小写/去 CTE shadow）。
+   * 缺失时前端用正则兜底（宁可少抽不可多抽），不建键时不应假定“无上游”。
+   */
+  lineage?: { sqlRefs?: string[] };
   // chart (Plotly figure)
   config?: {
     type?: string;

@@ -17,6 +17,7 @@ import { permissionManager } from "../permission-manager.js";
 import { redactSecrets } from "../secret-guard.js";
 import { DATASOURCE_TYPES, type DatasourceType } from "../../src/types/index.js";
 import { extractSelectColumns } from "../../src/utils/sql-columns.js";
+import { extractSqlRefs } from "../../src/utils/sql-refs.js";
 import {
   buildManifest,
   piSessionContext,
@@ -569,6 +570,8 @@ async function handleLoadResult(
   const sourceRefs = sourceDataFrames && sourceDataFrames.length > 0
     ? sourceDataFrames.map((t: string) => ({ label: t }))
     : undefined;
+  // X38：SQL 里的引用名（parser 主解析 + 正则兜底）；只取 SQL 本体，不碰 flag 值。
+  const sqlRefs = sqlText ? extractSqlRefs(sqlText).names : [];
   const rowCount = parsed.rows || 0;
   const columnCount = parsed.columns || columns.length;
   pushGovioNode({
@@ -581,6 +584,9 @@ async function handleLoadResult(
     memoryUsage: estimateMemoryUsage(rowCount, columnCount),
     columns,
     ...(sourceRefs ? { sourceRefs } : {}),
+    // X38：SQL 引用名由服务端的 parser 给出（前端只做 df 字典查找）。`--memory` 的
+    // 上游 df 名就在 SQL 文本里，因此 stdout 的 source_tables 丢失时血缘仍能成立。
+    ...(sqlRefs.length > 0 ? { lineage: { sqlRefs } } : {}),
     manifest: buildManifest({
       origin: "observe-load",
       sql: sqlText,

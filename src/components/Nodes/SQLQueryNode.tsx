@@ -1,5 +1,5 @@
 import { memo, useState, useCallback, useRef, useEffect } from 'react';
-import { Handle, Position, type NodeProps, type Edge } from '@xyflow/react';
+import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { AlertTriangle, ChevronDown, ChevronUp, Maximize2, Quote, Trash2, ScrollText, Tag } from 'lucide-react';
 import type { SQLQueryNodeData } from '../../types';
 import { useCanvasStore } from '../../store/canvas-store';
@@ -314,24 +314,12 @@ function SQLNode({ data, id }: NodeProps) {
             setShowModal(false);
           }}
           onClose={() => setShowModal(false)}
-          onExecuteSuccess={(dfName) => {
-            // 查找新创建的DataFrame节点并添加边
-            const nodes = useCanvasStore.getState().nodes;
-            const dfNode = nodes.find((n) => {
-              const d = n.data as unknown as { dfName?: string };
-              return d.dfName === dfName;
-            });
-            if (dfNode) {
-              const newEdge: Edge = {
-                id: `edge-${id}-${dfNode.id}`,
-                source: id,
-                target: dfNode.id,
-                type: 'default',
-              };
-              useCanvasStore.setState((state) => ({
-                edges: [...state.edges, newEdge],
-              }));
-            }
+          onExecuteSuccess={(dfName, executedSql) => {
+            // X38：不再手搓 `edge-<sql>-<df>`（无 styles / 无 lineageKind，且会与索引边的
+            // 去重/禁环脱节）。把执行用的 SQL 写回节点，F4 证据边（SQL 身份键）由
+            // canvas-store 自动建出（df 先到则走反向补齐；SQL 先到则走前向）。
+            void commitSQL(executedSql);
+            void dfName;
           }}
         />
       )}

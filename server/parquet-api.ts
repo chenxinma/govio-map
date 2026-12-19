@@ -16,6 +16,7 @@ import {
 } from "./observe-load-schema.js";
 import { readPermissionAudit } from "./permission-audit.js";
 import { loadCanvas } from "./session-history.js";
+import { extractSqlRefs } from "../src/utils/sql-refs.js";
 import type { AnalysisManifest } from "../src/types/manifest.js";
 
 const PARQUET_DIR = ".govio/observe/dataframes";
@@ -173,6 +174,9 @@ export async function handleParquetApi(req: IncomingMessage, res: ServerResponse
           }));
           const rowCount = info.rows || 0;
           const columnCount = info.columns || info.schema.length;
+          // X38：SQL 引用名交给 parser（服务端），让 SQL 编辑器执行的 df 也能精确标定
+          // 上游 df（正则兜底会把 `read_csv(...)` 这类函数调用当表名）。
+          const sqlRefs = extractSqlRefs(sql).names;
           pushGovioNode({
             nodeType: "dataFrame",
             title: name,
@@ -193,6 +197,8 @@ export async function handleParquetApi(req: IncomingMessage, res: ServerResponse
               columnCount,
               context: agentSessionContext(getSession()),
             }),
+            // X38：SQL 引用名（parser 主解析）——前端只拿它们查 `df:` 字典。
+            ...(sqlRefs.length > 0 ? { lineage: { sqlRefs } } : {}),
           });
           const events = flushGovioNodes();
           emitFlushed(events);

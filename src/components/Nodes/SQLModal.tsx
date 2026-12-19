@@ -15,7 +15,12 @@ interface Props {
   title: string;
   onSave: (sql: string) => void;
   onClose: () => void;
-  onExecuteSuccess?: (dfName: string) => void;
+  /**
+   * 执行成功回调（X38）：除 dfName 外带上本次执行的 SQL。
+   * 宿主节点据此把 SQL 写回节点（`commitSQL`），让 canvas-store 用 F4 证据边（归一化 SQL 相等）
+   * 自动连 `sqlQuery → dataFrame`；不再在组件里手搓 `edge-<src>-<tgt>`。
+   */
+  onExecuteSuccess?: (dfName: string, sql: string) => void;
 }
 
 interface InitData {
@@ -115,7 +120,7 @@ export default function SQLModal({ sql: initialSql, title, onSave, onClose, onEx
       
       // 通知父节点执行成功
       if (onExecuteSuccess) {
-        onExecuteSuccess(name);
+        onExecuteSuccess(name, value.trim());
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
