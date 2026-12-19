@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roadmap": "docs/ROADMAP.md",
-  "updatedAt": "2026-12-19T11:10:00+08:00",
+  "updatedAt": "2026-12-19T10:45:00+08:00",
   "statusFlow": [
     "pending",
     "in_progress",
@@ -886,7 +886,7 @@
     {
       "id": "X41",
       "title": "explore 降级标签修正：`--dataframes` 参数优先透传为 report.sourceRefs，消除 correlation 报告孤立",
-      "status": "pending",
+      "status": "done",
       "kr": null,
       "dependsOn": [
         "X38"
@@ -910,6 +910,12 @@
           "at": "2026-12-19T11:10:00+08:00",
           "by": "main-session",
           "note": "立项。X38 遗留 §14-5：explore 降级路径的标签质量导致 correlation 报告孤立，服务端一处分支即可修。"
+        },
+        {
+          "status": "done",
+          "at": "2026-12-19T10:45:00+08:00",
+          "by": "main-session",
+          "note": "主会话亲自实现（用户确认 1:B 斜杠命令 / 2:A 串行）。分支 feat/x41-explore-refs，PR #71 待用户合并。parseExploreArgs 逗号/空白双分隔+等号形态+flag/重定向边界；handleExploreResult 移除 if(!args)return 使无参 extractExploreSources 降级可达（本体未动）。行为变化：无参 explore 开始产节点（design.md 取舍说明已明示，待评审确认）。新增 9 例，integration 41·576→41·585，UI 14·118/脚本 887 不变；build/lint/verify 全绿。三件套落 docs/tasks/X41-explore-refs/。"
         }
       ]
     }
