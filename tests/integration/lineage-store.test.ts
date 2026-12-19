@@ -486,4 +486,20 @@ describe("X39 reconcileFlowEdges：一次性补齐 + 旧边升级（幂等/尊�
     expect(r.upgraded).toBe(0);
     expect(useCanvasStore.getState().edges).toEqual([sem]);
   });
+
+  it("评审 L1：同 pair 已有推断边 + 手搓边 → 升级保留原 id 不撞（React Flow key 唯一）", () => {
+    seed(
+      [seedDf("a", "df_a"), seedDf("b", "df_b", "select * from df_a")],
+      [
+        { id: "e-a-b", source: "a", target: "b", data: { lineageKind: "data", lineage: { flow: "inferred", evidence: [{ key: "df:df_a", via: "sql" }] } } },
+        { id: "xy-edge__manual", source: "a", target: "b" },
+      ],
+    );
+    const r = useCanvasStore.getState().reconcileFlowEdges();
+    expect(r.upgraded).toBe(1);
+    const ids = useCanvasStore.getState().edges.map((e) => e.id);
+    expect(ids).toContain("e-a-b");
+    expect(ids).toContain("xy-edge__manual");
+    expect(new Set(ids).size).toBe(ids.length);
+  });
 });

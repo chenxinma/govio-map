@@ -150,7 +150,10 @@ export function reconcileLineageEdges(
     });
     if (evidence.length === 0) return edge; // 无证据可依的历史边保持不动
     upgraded++;
-    return inferredFlowEdge({ sourceId: edge.source, targetId: edge.target, evidence });
+    // X39 评审 L1：保留原手搓边 id——onConnect 不做 pair 去重，同 pair 可能已有推断边 e-a-b，
+    // 升级若重写成 e-a-b 会撞 id（React Flow key 冲突 / deleteEdges 误删两条）；保留原 id 亦减小 sidecar diff。
+    const upgradedEdge = inferredFlowEdge({ sourceId: edge.source, targetId: edge.target, evidence });
+    return { ...upgradedEdge, id: edge.id ?? upgradedEdge.id };
   });
   // 2) 补建缺失证据边：逐节点跑 planFlowEdges，登记新边让后续禁环/去重判断最新
   const seen = new Set<string>();

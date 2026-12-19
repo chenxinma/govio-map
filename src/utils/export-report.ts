@@ -406,7 +406,13 @@ export function layoutLineage(nodes: Node[], edges: Edge[]): LineageLayout {
     const lin = (e.data as Record<string, unknown> | undefined)?.lineage as
       | { flow?: unknown; evidence?: unknown } | undefined;
     const flow = lin?.flow === 'inferred' || lin?.flow === 'declared' ? lin.flow : undefined;
-    const evidence = Array.isArray(lin?.evidence) ? (lin!.evidence as LineageRef[]) : [];
+    // X40 评审 L1：evidence 元素逐个校验（与节点侧 lineageOf 对 refs 的纪律同款）——
+    // sidecar/bundle 可被手改，脏元素（null/字符串）不得让整份导出崩掉，退化为无该条证据。
+    const evidence: LineageRef[] = Array.isArray(lin?.evidence)
+      ? (lin!.evidence as unknown[])
+          .filter((r): r is Record<string, unknown> => !!r && typeof r === 'object' && typeof (r as Record<string, unknown>).key === 'string')
+          .map((r) => ({ key: r.key as string, via: (typeof r.via === 'string' ? r.via : 'sql') as LineageVia }))
+      : [];
     lineageEdges.push({
       id: e.id || `${e.source}->${e.target}`,
       source: e.source,
