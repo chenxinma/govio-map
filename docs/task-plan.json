@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roadmap": "docs/ROADMAP.md",
-  "updatedAt": "2026-12-19T10:10:00+08:00",
+  "updatedAt": "2026-12-19T10:40:00+08:00",
   "statusFlow": [
     "pending",
     "in_progress",
@@ -730,7 +730,7 @@
     {
       "id": "X38",
       "title": "dataFrame 血缘索引表与有向加工流向标定：df→df / df→chart / df→report 三条家族，唯一命中建边，禁止传递关联（紫虚线零改动）",
-      "status": "done",
+      "status": "accepted",
       "kr": null,
       "dependsOn": [
         "X10",
@@ -810,6 +810,12 @@
           "at": "2026-12-19T10:10:00+08:00",
           "by": "main-session",
           "note": "按 PR #70 评审修正（3 条需要修 + 3 条低风险全处置，2 条行为确认已在 PR 描述/设计 §9 明示）：① 反向补边后清消费方 unresolved（deleteNodes 对称）；② 抽出 refreshLineageState 并接入同 dfName dup 路径；③ NodeLineage 新增可选 sqlRefs（basis 一致原样复用，内容变更丢弃旧名单，服务端可覆盖）；L1 正则/parser 均剔除写入侧目标（INTO/UPDATE/INSERT），L2 CTE 深度 12→40。测试 41·576 / UI 14·118 / 脚本 887 全绿。遗留新增：F4 对服务端 SQL 改写的鲁棒性、dismissed 累积。"
+        },
+        {
+          "status": "accepted",
+          "at": "2026-12-19T10:40:00+08:00",
+          "by": "main-session",
+          "note": "验收通过（PR #70 用户合并，merge commit 8de3d49）。合并态 main 独立复跑：npm run build=0 / lint=0（仅既有 TanStack warning）/ verify=0，脚本断言 887 逐项不变，vitest 41·576，UI 14·118，与分支基线一致；PR CI「build + lint + verify」与 GitGuardian 均 pass。抽查 4 处关键声明：① canvas-store.ts:409 声明边门控 hasEvidenceIntoNew（无证据入边才落，扇出收窄）；② canvas-store.ts:493 reverseTargets（反向补边后清消费方 unresolved）；③ lineage-index.ts:332 resolveProvider 唯一命中 + index.parents 全仓仅写入、零读取（不传递的结构性保证）+ :448 assertDirectEvidence 闸门；④ sql-refs.ts:19/128 WRITE_ACTIONS 剔除写入侧 + lineage-keys.ts:146 正则只认 from/join/using。结论：X38 交付与设计一致（四条家族 F1-F4、紫虚线零改动），验收通过。"
         }
       ]
     }
