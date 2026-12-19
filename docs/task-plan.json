@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roadmap": "docs/ROADMAP.md",
-  "updatedAt": "2026-12-19T10:45:00+08:00",
+  "updatedAt": "2026-12-19T10:55:00+08:00",
   "statusFlow": [
     "pending",
     "in_progress",
@@ -854,7 +854,7 @@
     {
       "id": "X40",
       "title": "导出报告渲染血缘证据：每条绿线带 evidence（键+via）并区分 inferred / declared，未解析上游在附录可见",
-      "status": "pending",
+      "status": "done",
       "kr": null,
       "dependsOn": [
         "X38"
@@ -880,6 +880,12 @@
           "at": "2026-12-19T11:10:00+08:00",
           "by": "main-session",
           "note": "立项。X38 遗留 §14-10：交付报告缺 evidence 展示与 inferred/declared 区分，影响血缘线的可审计性。纯展示层，不动推理。"
+        },
+        {
+          "status": "done",
+          "at": "2026-12-19T10:55:00+08:00",
+          "by": "main-session",
+          "note": "主会话亲自实现（串行第 2 个）。分支 feat/x40-export-lineage-evidence，PR #72 待用户合并。LineageEdgeView 增 flow/evidence；悬停 title + 附录 C 渲染 evidence（键+via 文案映射）并区分推断/引用声明；reportBody 标 unresolved「未在画布」。条件渲染保证历史画布（无 lineage）HTML 逐字节不变，148 零回归。APPEARANCE 未动样式零回归。verify:export 148→158（+10），脚本 887→897；integration/UI 不变；build/lint/verify 全绿。三件套落 docs/tasks/X40-export-lineage-evidence/。"
         }
       ]
     },
