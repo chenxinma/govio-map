@@ -34,6 +34,8 @@ import type {
   TableRelation,
 } from '../types';
 import { lineageEdgeAppearance, lineageKindOf } from './lineage';
+import { lineageOf, type LineageRef } from './lineage-index';
+import { dfKey, type LineageVia } from './lineage-keys';
 import { apiBaseFrom } from './share-link';
 import { nodeTableRelations } from './table-relations';
 import {
@@ -73,6 +75,21 @@ export const NODE_LABELS: Record<NodeType, string> = {
 const REPORT_TYPE_LABELS: Record<string, string> = {
   diff: '差异对比',
   correlation: '相关性分析',
+};
+
+/** X40：血缘证据 via → 展示文案（与 lineage-keys 的 LineageVia 枚举同源） */
+const LINEAGE_VIA_LABELS: Record<LineageVia, string> = {
+  sql: 'SQL 引用',
+  sourceDfs: '内存加载上游',
+  sourceDf: '图表上游',
+  sourceRefs: '报告引用',
+  sqlEqual: 'SQL 等价',
+};
+
+/** X40：建边方式 flow → 展示文案（推断边 vs 用户/模型引用声明边） */
+const LINEAGE_FLOW_LABELS: Record<'inferred' | 'declared', string> = {
+  inferred: '推断',
+  declared: '引用声明',
 };
 
 /** 血缘示意图的格子尺寸（与画布上卡片的真实尺寸无关，只求层次可读） */
@@ -288,6 +305,10 @@ export interface LineageEdgeView {
    * 导出报告用它给边补悬停说明（类型 + 列映射）。无关系（历史边 / 口径沿袭边）省略键。
    */
   relations?: TableRelation[];
+  /** X40：数据血缘边的建边方式（edge.data.lineage.flow）；无 lineage 的历史/手搓边省略键 */
+  flow?: 'inferred' | 'declared';
+  /** X40：建边证据（键 + via）；declared 边为空数组，无 lineage 的历史边省略键 */
+  evidence?: LineageRef[];
   /** 三次贝塞尔路径（源盒子右侧中点 → 目标盒子左侧中点） */
   path: string;
 }
@@ -381,12 +402,18 @@ export function layoutLineage(nodes: Node[], edges: Edge[]): LineageLayout {
     if (!s || !t) continue;
     // X13：表间关系随边带出（复用 nodeTableRelations 清洗 edge.data.tableRelations）
     const relations = nodeTableRelations({ id: e.id ?? '', data: e.data });
+    // X40：数据血缘边的建边依据（flow + evidence）；无 lineage 的历史/手搓边不带键，悬停文案保持原样
+    const lin = (e.data as Record<string, unknown> | undefined)?.lineage as
+      | { flow?: unknown; evidence?: unknown } | undefined;
+    const flow = lin?.flow === 'inferred' || lin?.flow === 'declared' ? lin.flow : undefined;
+    const evidence = Array.isArray(lin?.evidence) ? (lin!.evidence as LineageRef[]) : [];
     lineageEdges.push({
       id: e.id || `${e.source}->${e.target}`,
       source: e.source,
       target: e.target,
       lineageKind: lineageKindOf(e),
       ...(relations.length > 0 ? { relations } : {}),
+      ...(flow ? { flow, evidence } : {}),
       path: edgePath(s, t),
     });
   }
@@ -415,6 +442,16 @@ function edgePath(s: LineageBox, t: LineageBox): string {
   return `M ${round1(x1)} ${round1(y1)} C ${round1(x1 + dx)} ${round1(y1)}, ${round1(x2 - dx)} ${round1(y2)}, ${round1(x2)} ${round1(y2)}`;
 }
 
+/** X40：一条数据血缘边的证据文案（flow + 键 + via）；无 lineage 的历史/手搓边返回空串（悬停保持原样） */
+function edgeEvidenceLabel(e: LineageEdgeView): string {
+  if (!e.flow) return '';
+  const flowLabel = LINEAGE_FLOW_LABELS[e.flow];
+  const ev = (e.evidence ?? [])
+    .map((r) => `${r.key}（${LINEAGE_VIA_LABELS[r.via] ?? r.via}）`)
+    .join('、');
+  return ev ? `${flowLabel} · ${ev}` : flowLabel;
+}
+
 /** 血缘图 SVG（内联，节点盒子可点击跳到对应卡片） */
 export function lineageSvg(layout: LineageLayout): string {
   const parts: string[] = [
@@ -433,7 +470,9 @@ export function lineageSvg(layout: LineageLayout): string {
     const marker = e.lineageKind === 'semantic' ? 'govio-arrow-sem' : 'govio-arrow';
     // 悬停说明：表间语义边额外带出「列映射」（X13；X15 起不含关系类型），数据边/历史边保持原样
     const relationSummary = relationEdgeLabel(e.relations);
-    const titleText = `${esc(e.source)} → ${esc(e.target)}${relationSummary ? ` · ${esc(relationSummary)}` : ''}`;
+    // X40：有建边依据的绿边额外带出 flow + evidence（键 + via）；无 lineage 的边文案不变
+    const evidenceSummary = edgeEvidenceLabel(e);
+    const titleText = `${esc(e.source)} → ${esc(e.target)}${relationSummary ? ` · ${esc(relationSummary)}` : ''}${evidenceSummary ? ` · ${esc(evidenceSummary)}` : ''}`;
     parts.push(
       `<path d="${e.path}" fill="none" stroke="${app.stroke}" stroke-width="1.6"${dash} marker-end="url(#${marker})">` +
         `<title>${titleText}</title></path>`,
@@ -819,10 +858,19 @@ function dataFrameBody(node: Node, ctx: CardContext): string {
 }
 
 function reportBody(d: ReportNodeData): string {
+  // X40：与画布 ReportNode 对齐——lineage.unresolved 里的上游标注「未在画布」，
+  // 避免「有标签没线也没说明」。无 unresolved 时 chip 输出与 chips() 逐字一致。
+  const unresolved = new Set(lineageOf({ id: '', data: d })?.unresolved ?? []);
   const refs = (d.sourceRefs ?? []).map((r) => r?.label).filter(Boolean) as string[];
+  const refChips = refs.length
+    ? `<div class="chips">${refs.map((r) => {
+        const missing = unresolved.has(dfKey(r) ?? '');
+        return `<span class="chip"${missing ? ' title="该 DataFrame 不在画布上，因此没有上游连线"' : ''}>${esc(r)}${missing ? ' ·未在画布' : ''}</span>`;
+      }).join('')}</div>`
+    : '';
   return (
     kv([['报告类型', esc(REPORT_TYPE_LABELS[d.reportType] ?? d.reportType ?? '—')]]) +
-    (refs.length ? label('对比对象') + chips(refs) : '') +
+    (refs.length ? label('对比对象') + refChips : '') +
     label('正文') +
     renderReportMarkdown(d.content ?? '')
   );
@@ -1158,6 +1206,57 @@ export function renderAppendixB(audit: AuditAppendix | null | undefined, nodes: 
 }
 
 // ---------------------------------------------------------------------------
+// 渲染：附录 C（血缘证据与未解析上游，X40）
+// ---------------------------------------------------------------------------
+
+/** X40：血缘证据收集——带 flow 的绿边 + report 节点的未解析上游 */
+interface LineageEvidence {
+  flowEdges: LineageEdgeView[];
+  unresolved: Array<{ id: string; title: string; labels: string[] }>;
+}
+
+function collectLineageEvidence(nodes: Node[], layout: LineageLayout): LineageEvidence {
+  const flowEdges = layout.edges.filter((e) => e.flow);
+  const unresolved: LineageEvidence['unresolved'] = [];
+  for (const n of nodes) {
+    if (nodeKind(n) !== 'report') continue;
+    const d = dataOf<ReportNodeData>(n);
+    const keys = new Set(lineageOf({ id: n.id, data: d })?.unresolved ?? []);
+    if (!keys.size) continue;
+    const labels = (d.sourceRefs ?? [])
+      .map((r) => r?.label)
+      .filter((l): l is string => Boolean(l) && keys.has(dfKey(l) ?? ''));
+    if (labels.length) unresolved.push({ id: n.id, title: nodeTitle(n), labels });
+  }
+  return { flowEdges, unresolved };
+}
+
+/** X40：无推断/声明边且无未解析上游时返回空串（历史画布 HTML 不变，零回归） */
+function renderAppendixC(ev: LineageEvidence, ctx: CardContext): string {
+  if (!ev.flowEdges.length && !ev.unresolved.length) return '';
+  const head = `<section id="appendix-c"><h2><span class="n">附录 C</span> 血缘证据与未解析上游</h2>`;
+  const intro = `<p class="note">每条数据血缘绿边的建边依据：推断边带证据键 + via，引用声明边为用户/模型显式引用（无推断证据）。` +
+    `边的颜色/线型/动画不变，本节只补充「凭什么连这条」的可审计说明。</p>`;
+  const edgeTable = ev.flowEdges.length
+    ? label(`建边证据（${ev.flowEdges.length}）`) +
+      `<div class="scroll">${table(['边', '建边方式', '证据（键 + via）'], ev.flowEdges.map((e) => [
+        `${esc(e.source)} → ${esc(e.target)}`,
+        esc(LINEAGE_FLOW_LABELS[e.flow!]),
+        e.evidence?.length
+          ? e.evidence.map((r) => `<code>${esc(r.key)}</code>（${esc(LINEAGE_VIA_LABELS[r.via] ?? r.via)}）`).join('、')
+          : '<span class="note">—（引用声明，无推断证据）</span>',
+      ]))}</div>`
+    : '';
+  const unresolvedBlock = ev.unresolved.length
+    ? label(`未解析上游（${ev.unresolved.length} 个报告）`) +
+      `<p class="note">以下报告引用的 DataFrame 不在画布上，因此没有上游连线（与画布 ReportNode 的「未在画布」标注一致）。</p><ul>` +
+      ev.unresolved.map((u) => `<li>${nodeLink(u.id, ctx)}：${u.labels.map((l) => `<code>${esc(l)}</code>`).join('、')}</li>`).join('') +
+      `</ul>`
+    : '';
+  return head + intro + edgeTable + unresolvedBlock + `</section>`;
+}
+
+// ---------------------------------------------------------------------------
 // 渲染：报头 / 摘要 / 章节装配
 // ---------------------------------------------------------------------------
 
@@ -1202,7 +1301,7 @@ function computeStats(input: DeliveryReportInput, layout: LineageLayout): Report
   };
 }
 
-function renderHeader(input: DeliveryReportInput, stats: ReportStats, layout: LineageLayout): string {
+function renderHeader(input: DeliveryReportInput, stats: ReportStats, layout: LineageLayout, withAppendixC: boolean): string {
   const title = input.title || 'Govio Map · 画布交付报告';
   const typeSummary = (Object.keys(stats.byType) as NodeType[])
     .filter((t) => stats.byType[t] > 0)
@@ -1222,7 +1321,7 @@ ${layout.droppedEdges ? `<div><dt>忽略的连线</dt><dd>${layout.droppedEdges}
 </dl>
 <nav class="toc">
 <a href="#summary">摘要</a><a href="#lineage">1. 血缘图</a><a href="#nodes">2. 节点卡片</a>
-<a href="#appendix-a">附录 A · Manifest</a><a href="#appendix-b">附录 B · 权限确认</a>
+<a href="#appendix-a">附录 A · Manifest</a><a href="#appendix-b">附录 B · 权限确认</a>${withAppendixC ? '<a href="#appendix-c">附录 C · 血缘证据</a>' : ''}
 </nav>
 </header>`;
 }
@@ -1385,6 +1484,8 @@ export function buildDeliveryReportHtml(input: DeliveryReportInput): string {
   };
 
   const stats = computeStats({ ...input, nodes, edges }, layout);
+  const lineageEvidence = collectLineageEvidence(nodes, layout);
+  const withAppendixC = lineageEvidence.flowEdges.length > 0 || lineageEvidence.unresolved.length > 0;
   const title = input.title || 'Govio Map · 画布交付报告';
   const datePart = String(input.exportedAt ?? '').slice(0, 10);
 
@@ -1399,12 +1500,13 @@ export function buildDeliveryReportHtml(input: DeliveryReportInput): string {
 </head>
 <body>
 <div class="wrap">
-${renderHeader({ ...input, nodes, edges }, stats, layout)}
+${renderHeader({ ...input, nodes, edges }, stats, layout, withAppendixC)}
 ${renderSummary({ ...input, nodes, edges }, stats, ctx)}
 ${renderLineageSection(layout)}
 ${renderCardsSection({ ...input, nodes, edges }, layout, ctx)}
 ${renderAppendixA(nodes, ctx)}
 ${renderAppendixB(input.audit, nodes, ctx)}
+${renderAppendixC(lineageEvidence, ctx)}
 ${renderFooter({ ...input, nodes, edges }, stats)}
 </div>
 </body>

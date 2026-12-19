@@ -49,6 +49,7 @@ import {
   type ChartRenderMap,
 } from "../src/utils/export-report.js";
 import { lineageEdgeAppearance } from "../src/utils/lineage.js";
+import { dfKey } from "../src/utils/lineage-keys.js";
 import { extractSelectColumns } from "../src/utils/sql-columns.js";
 import type { AnalysisManifest } from "../src/types/manifest.js";
 import type { ChartNodeData, DataFrameNodeData, ReportNodeData, RerunRecord, SourceTableNodeData, SQLQueryNodeData } from "../src/types/index.js";
@@ -592,6 +593,59 @@ console.log("\n[3b] 表间关系（X13）：血缘 SVG 悬停说明 + 边线型/
     && relHtml.includes('marker-end="url(#govio-arrow-sem)"') && relHtml.includes(semApp.label));
   check("X13 新增内容不破坏自包含（无 script、无外部引用）",
     !relHtml.includes("<script") && !/https?:\/\//.test(relHtml.replace(/xmlns(:xlink)?="[^"]*"/g, "")));
+}
+
+// ---------------------------------------------------------------------------
+console.log("\n[3d] 血缘证据（X40）：inferred/declared 标注 + evidence 键/via + 未解析上游");
+{
+  const mkDf = (id: string, dfName: string): Node => node(id, "dataFrame", {
+    type: "dataFrame", title: `DF: ${dfName}`, createdAt: "2026-10-30T22:10:30.000Z",
+    dfName, sourceName: "memory", totalRows: 3, totalColumns: 1,
+    columns: [{ name: "id", nonNull: 3, dtype: "BIGINT" }],
+  } as DataFrameNodeData);
+  const xNodes: Node[] = [
+    mkDf("x-a", "df_a"),
+    mkDf("x-b", "df_b"),
+    node("x-r", "report", {
+      type: "report", title: "Correlation: df_a & df_b", createdAt: "2026-10-30T22:50:00.000Z",
+      reportType: "correlation",
+      sourceRefs: [{ label: "df_a" }, { label: "df_b" }, { label: "df_missing" }],
+      content: "## 结论\n上游 df_missing 不在画布上。",
+      lineage: { v: 1, provides: [], refs: [], unresolved: [dfKey("df_missing")] },
+    } as ReportNodeData),
+  ];
+  const xEdges: Edge[] = [
+    { id: "x-e-a-r", source: "x-a", target: "x-r",
+      data: { lineageKind: "data", lineage: { flow: "inferred", evidence: [{ key: dfKey("df_a"), via: "sourceRefs" }] } } },
+    { id: "x-e-b-r", source: "x-b", target: "x-r",
+      data: { lineageKind: "data", lineage: { flow: "declared", evidence: [] } } },
+  ];
+  const xLayout = layoutLineage(xNodes, xEdges);
+  const xHtml = buildDeliveryReportHtml({ nodes: xNodes, edges: xEdges, exportedAt: FIXED_EXPORTED_AT, audit: null });
+  const edgeOf = (id: string) => xLayout.edges.find((e) => e.id === id);
+
+  check("LineageEdgeView 带出 flow/evidence（inferred 边）",
+    edgeOf("x-e-a-r")?.flow === "inferred" && edgeOf("x-e-a-r")?.evidence?.[0]?.via === "sourceRefs");
+  check("declared 边 flow=declared、evidence 为空数组",
+    edgeOf("x-e-b-r")?.flow === "declared" && edgeOf("x-e-b-r")?.evidence?.length === 0);
+  check("inferred 边悬停 title 带证据键 + via 文案 + 推断",
+    xHtml.includes("<title>x-a → x-r · 推断 · df:df_a（报告引用）</title>"));
+  check("declared 边悬停 title 标注「引用声明」而非「推断」",
+    xHtml.includes("<title>x-b → x-r · 引用声明</title>"));
+  check("附录 C 列出证据（键 + via）并区分推断/引用声明",
+    xHtml.includes('id="appendix-c"') && xHtml.includes("推断") && xHtml.includes("引用声明")
+    && xHtml.includes("<code>df:df_a</code>") && xHtml.includes("报告引用"));
+  check("未解析上游在导出可见（report chip 「未在画布」 + 附录 C）",
+    xHtml.includes("df_missing ·未在画布") && xHtml.includes("未解析上游") && xHtml.includes("<code>df_missing</code>"));
+  check("目录含附录 C 锚点（仅有证据时）", xHtml.includes('href="#appendix-c"'));
+  const dataApp = lineageEdgeAppearance("data");
+  check("样式零回归：数据绿边颜色/箭头不变（只加标注文字）",
+    xHtml.includes(`stroke="${dataApp.stroke}"`) && xHtml.includes('marker-end="url(#govio-arrow)"'));
+  check("X40 新增内容不破坏自包含（无 script、无外部引用）",
+    !xHtml.includes("<script") && !/https?:\/\//.test(xHtml.replace(/xmlns(:xlink)?="[^"]*"/g, "")));
+  check("历史画布（无 lineage）不产附录 C、悬停文案不变（零回归）",
+    !HTML.includes('id="appendix-c"') && !HTML.includes('href="#appendix-c"')
+    && HTML.includes("<title>src-1 → gov-1</title>"));
 }
 
 // ---------------------------------------------------------------------------
