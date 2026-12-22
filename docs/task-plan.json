@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roadmap": "docs/ROADMAP.md",
-  "updatedAt": "2026-12-19T13:25:00+08:00",
+  "updatedAt": "2026-12-22T21:25:00+08:00",
   "statusFlow": [
     "pending",
     "in_progress",
@@ -958,6 +958,34 @@
           "at": "2026-12-19T11:45:00+08:00",
           "by": "main-session",
           "note": "验收通过（PR #71 用户合并，merge 61f4ce7）。合并态 main a585fd5 独立复跑 build/lint/verify 全绿，integration 41·592（含 X41 +9）。评审「可合（0低+3信息）」：正则/token 循环、guard 移除安全、9 例端到端覆盖均独立核实。备注（评审 I2）：无参降级标签仍可能孤立（结果 table 名≠画布 dfName，X38 §14-5 本源），X41 只保证参数优先，孤立率未改善也未恶化。"
+        }
+      ]
+    },
+    {
+      "id": "X42",
+      "title": "MIN_GOVIO_CLI_VERSION 提到 0.9.2（--memory 空 store 守卫修复随版，随后续更新一起发布）",
+      "status": "pending",
+      "kr": null,
+      "dependsOn": [],
+      "note": "来源：issue #76 关单核查（2026-12-22）。govio-cli v0.9.2（chenxinma/govio#36，PR #37，merge c499c42）移除 `observe load --memory` 的空 store fail-fast 双守卫（load_dataframe.py 旧 L69-79）：自包含 SQL（read_csv/parquet_scan/常量 SELECT）空 store 可执行；SQL 引用未注册表时报「引用的 DataFrame 'x' 未加载或已释放」，旧文案「没有已加载的 DataFrame」「没有可用的 DataFrame 文件」退役。map 侧 server/govio-installer.ts:18 MIN_GOVIO_CLI_VERSION='0.9.1' 低于修复版本：0.9.1 环境启动校验通过后不会自动升级，issue #76 场景（memory+read_csv，释放后重跑）仍复现（本机 0.9.1 已实证）。map 对退役文案零字符串依赖（execute-sql 透传 CLI 错误），抬 MIN 无兼容成本。用户 2026-12-22 指令：加入待办、随后续更新一起发布，不单独发版。",
+      "scope": [
+        "server/govio-installer.ts:18 MIN_GOVIO_CLI_VERSION '0.9.1' → '0.9.2'（installer 既有逻辑对低于 minimum 的环境自动走 uv 升级，升级路径无需改动）",
+        "server/onboarding.ts:574 注释「MIN 已抬 0.9.1」同步改为 0.9.2（仅注释准确性；import-schema 的 <0.9.1 类型门控文案分支属该功能自身下限，与 MIN 无关，不动）",
+        "排查结论（立项时已实证）：scripts/verify-onboarding.ts 的 '0.9.1' fixture 属版本解析与 import-schema 门控断言，不钉 MIN_GOVIO_CLI_VERSION 常量，无需改；实现时如发现新增钉住按事实处理并记入 design.md",
+        "验证：build/lint/verify 全绿，既有断言零回归；代码改动走 PR 由用户合并；随下一次更新发布（不单独 publish/npm 发版）"
+      ],
+      "acceptance": [
+        "MIN_GOVIO_CLI_VERSION === '0.9.2'；0.9.1 环境启动自检触发 installer 自动升级路径",
+        "import-schema <0.9.1 门控文案与 verify-onboarding 相关断言逐字不变（不同功能下限，不受牵连）",
+        "build/lint/verify 全绿，断言数变化（如有）同步 verificationBaseline；PR 由用户合并"
+      ],
+      "outputDir": "docs/tasks/X42-min-cli-092/",
+      "history": [
+        {
+          "status": "pending",
+          "at": "2026-12-22T21:25:00+08:00",
+          "by": "main-session",
+          "note": "立项（用户指令：加入待办任务清单，随后续更新一起发布）。来源：issue #76 核查 → 根因由 govio-cli v0.9.2 修复（chenxinma/govio#36）；map 抬 MIN_GOVIO_CLI_VERSION 0.9.1→0.9.2 使旧 CLI 环境不再复现。"
         }
       ]
     }
