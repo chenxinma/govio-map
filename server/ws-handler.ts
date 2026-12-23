@@ -582,7 +582,7 @@ export function setupWebSocket(server: import("http").Server) {
       }
       case "onboarding_action": {
         // X34 onboarding（P1b）：凭据类 payload（add_datasource/test_datasource）绝不入日志，
-        // 只在 handleOnboardingAction → onboarding.ts → 子进程 stdin 管道内流转。
+        // 只在 handleOnboardingAction → onboarding.ts → govio-cli 子进程（≥0.9.3 argv 直调）内流转。
         void handleOnboardingAction(msg, ws, ctx.session.modelRuntime);
         break;
       }
@@ -692,7 +692,7 @@ function assertNever(x: never): never {
 
 /**
  * X34 onboarding（P1b）动作分发。纪律：凭据类载荷（password）绝不进任何日志/错误回显
- * （onboarding.ts 内 wrapper 已脱敏，出口再过 redactSecrets 双保险）；长耗时动作
+ * （onboarding.ts 出口统一过 redactSecrets，CLI stderr 回显的 URL/密码也被脱敏）；长耗时动作
  * （init_graph/import_metadata/env_check）边跑边发 onboarding_progress。
  */
 async function handleOnboardingAction(

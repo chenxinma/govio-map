@@ -1,5 +1,7 @@
 /**
- * X34 验证脚本：首启向导后端通道——幂等 / 可恢复 / 错误分类 / 凭据无 argv（onboarding.ts）。
+ * X34 验证脚本：首启向导后端通道——幂等 / 可恢复 / 错误分类 / 凭据 CLI 直调（onboarding.ts）。
+ * X43：govio-cli ≥0.9.3 `onboard --add-datasource/--test-datasource` argv 直调，
+ * python wrapper + stdin 通道退役。
  *
  * 复跑：`npm run verify:onboarding`（等价于 `npx tsx scripts/verify-onboarding.ts`）
  *
@@ -11,14 +13,11 @@
  *  4. 错误分类纯函数样本：auth/host/port/dns/timeout/other 各至少 1 正样本
  *  5. importMetadata 全源分发（X35：不再按类型门控）：旧 CLI 文案→version 升级引导、
  *     schema 错误转述可导入清单、连接失败复用分类、进度回调脱敏
- *  6. removeDatasource 走无秘密 argv；resolveGovioPython 解析与 fallback
+ *  6. removeDatasource 走无秘密 argv（opts.input 零使用）
  *
  * 全部经 `ExecFn` 假 exec 注入（不需要真 govio-cli/uv；CI 无 govio 环境）。
  * 任一断言失败退出码为 1。
  */
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
   addDatasource,
   classifyDatasourceError,
@@ -27,7 +26,6 @@ import {
   initGraph,
   normalizeDatasourceUrl,
   removeDatasource,
-  resolveGovioPython,
   testDatasource,
   type ConnectionErrorKind,
   type ExecFn,
@@ -56,7 +54,7 @@ interface ExecCall {
 
 /**
  * 假 exec：记录全部调用供断言；respond 返回 undefined 时给成功回执
- * （wrapper 形态 `{"ok":true}`）。respond 抛错 = 子进程 spawn 失败（如 CLI 未安装）。
+ * （CLI 直调形态：exitCode 0 即成功）。respond 抛错 = 子进程 spawn 失败（如 CLI 未安装）。
  */
 function fakeExec(
   respond: (call: ExecCall) => Partial<ExecResult> | undefined = () => undefined,
@@ -76,9 +74,9 @@ function fakeExec(
   return { exec, calls };
 }
 
-/** wrapper 回执（stdout 末行 JSON 形态） */
-function wrapperReply(ok: boolean, extra: Record<string, unknown> = {}): Partial<ExecResult> {
-  return { stdout: JSON.stringify({ ok, ...extra }), exitCode: 0 };
+/** CLI 失败回执（0.9.3 实测形态：stderr 文本 + exit 1） */
+function cliFail(stderr: string): Partial<ExecResult> {
+  return { stdout: "", stderr, exitCode: 1 };
 }
 
 const EMPTY_REPLY: Partial<ExecResult> = {};
@@ -151,26 +149,40 @@ console.log("\n[B] addDatasource overwrite 语义（同名数据源默认不覆�
 for (const overwrite of [true, false] as const) {
   const { exec, calls } = fakeExec();
   const res = await addDatasource({ name: "sales", url: "mysql+pymysql://app@10.0.0.5:3306/sales", overwrite }, exec);
-  const input = JSON.parse(calls.find((c) => c.args.includes("-c"))?.opts?.input ?? "{}") as Record<string, unknown>;
-  check(`overwrite=${overwrite} 透传进 wrapper 载荷`, res.ok && input.overwrite === overwrite);
+  check(`overwrite=${overwrite} → --overwrite 旗标有无与语义一致`,
+    res.ok && calls[0].args.includes("--overwrite") === overwrite);
 }
 {
   const { exec, calls } = fakeExec();
   await addDatasource({ name: "sales", url: "duckdb://D:/data/sales.duckdb" }, exec);
-  const input = JSON.parse(calls.find((c) => c.args.includes("-c"))?.opts?.input ?? "{}") as Record<string, unknown>;
-  check("overwrite 缺省 false（重复添加不静默覆盖）", input.overwrite === false);
+  check("overwrite 缺省 → 不带 --overwrite（重复添加不静默覆盖）", !calls[0].args.includes("--overwrite"));
+}
+{
+  const { exec, calls } = fakeExec();
+  await addDatasource(
+    { name: "sales", url: "mysql+pymysql://app@10.0.0.5:3306/sales", password: "pw", connectArgs: { charset: "utf8mb4", timeout: "30" } },
+    exec,
+  );
+  check("CLI 直调 argv 映射精确（onboard --add-datasource + --url/--password/--connect-args k=v）",
+    JSON.stringify(calls[0]) === JSON.stringify({
+      file: "govio-cli",
+      args: ["onboard", "--add-datasource", "sales", "--url", "mysql+pymysql://app@10.0.0.5:3306/sales",
+        "--password", "pw", "--connect-args", "charset=utf8mb4", "--connect-args", "timeout=30"],
+      opts: { timeoutMs: 30_000 },
+    }),
+    JSON.stringify(calls[0]));
 }
 
 {
-  const { exec } = fakeExec(() => wrapperReply(false, { excClass: "ValueError", message: "数据源 'sales' 已存在" }));
+  const { exec } = fakeExec(() => cliFail("错误: 数据源 'sales' 已存在，使用 --overwrite 覆盖"));
   const res = await addDatasource({ name: "sales", url: "duckdb://x.duckdb" }, exec);
-  check("同名冲突 → 可读修复指引（提示勾选「覆盖」）",
+  check("同名冲突（0.9.3 实测文案）→ 可读修复指引（提示勾选「覆盖」）",
     !res.ok && (res.hint ?? "").includes("覆盖"), res.ok ? "unexpected ok" : res.hint);
 }
 {
-  const { exec } = fakeExec(() => wrapperReply(false, { excClass: "ValueError", message: "URL 不含用户信息（user@host），无法单独传密码" }));
+  const { exec } = fakeExec(() => cliFail("错误: URL 不含用户信息(@)，无法通过 --password 嵌入密码: mysql+pymysql://10.0.0.5/db"));
   const res = await addDatasource({ name: "x", url: "duckdb://x.duckdb", password: "pw" }, exec);
-  check("URL 缺用户信息 → 指引账号写进 URL", !res.ok && (res.hint ?? "").includes("user@host"));
+  check("URL 缺用户信息（0.9.3 实测文案）→ 指引账号写进 URL", !res.ok && (res.hint ?? "").includes("user@host"));
 }
 
 // ── B2. normalizeDatasourceUrl：Windows 盘符 URL 形态纠正 ───────────────────
@@ -192,16 +204,14 @@ check("双斜杠盘符原样（duckdb://D:/x.db）",
 {
   const { exec, calls } = fakeExec();
   await addDatasource({ name: "sales", url: "duckdb:///D:/data/sales.duckdb" }, exec);
-  const input = JSON.parse(calls.find((c) => c.args.includes("-c"))?.opts?.input ?? "{}") as Record<string, unknown>;
-  check("addDatasource 存盘 URL 入口已纠正（wrapper 载荷 = 双斜杠形态）",
-    input.url === "duckdb://D:/data/sales.duckdb");
+  check("addDatasource 存盘 URL 入口已纠正（argv --url = 双斜杠形态）",
+    calls[0].args[calls[0].args.indexOf("--url") + 1] === "duckdb://D:/data/sales.duckdb");
 }
 {
   const { exec, calls } = fakeExec();
   await testDatasource({ url: "duckdb:///D:/data/sales.duckdb" }, exec);
-  const input = JSON.parse(calls.find((c) => c.args.includes("-c"))?.opts?.input ?? "{}") as Record<string, unknown>;
-  check("testDatasource 探测 URL 入口已纠正（wrapper 载荷 = 双斜杠形态）",
-    input.url === "duckdb://D:/data/sales.duckdb");
+  check("testDatasource 探测 URL 入口已纠正（argv --url = 双斜杠形态）",
+    calls[0].args[calls[0].args.indexOf("--url") + 1] === "duckdb://D:/data/sales.duckdb");
 }
 {
   const { exec, calls } = fakeExec();
@@ -226,16 +236,17 @@ console.log("\n[C] 可恢复：结构化失败 {ok:false, error, errorKind, hint
 }
 
 {
-  const { exec } = fakeExec(() => ({ exitCode: 0, stdout: "警告: 奇怪的非 JSON 输出", stderr: "" }));
+  const { exec } = fakeExec(() => ({ exitCode: 1, stdout: "", stderr: "   " }));
   const res = await testDatasource({ url: "duckdb://x.duckdb" }, exec);
-  check("wrapper 无结构化回执 → 可读兜底（不是异常堆栈）",
-    !res.ok && res.error === "wrapper 无结构化回执" && res.errorKind === "other" && (res.hint ?? "").length > 0);
+  check("CLI 失败且零输出 → 可读兜底（不是异常堆栈）",
+    !res.ok && res.error === "连接失败" && res.errorKind === "other" && (res.hint ?? "").length > 0,
+    res.ok ? "unexpected ok" : `${res.error}/${res.errorKind}`);
 }
 {
-  const { exec } = fakeExec(() => wrapperReply(false, { excClass: "OperationalError", message: "Connection refused" }));
+  const { exec } = fakeExec(() => cliFail("❌ 连不上: (psycopg2.OperationalError) Connection refused"));
   const res = await addDatasource({ name: "x", url: "postgresql://app@10.0.0.5:5432/d" }, exec);
   check("addDatasource 失败结构化齐全（error/errorKind/hint 三件套）",
-    !res.ok && res.error === "Connection refused" && res.errorKind === "exec" && (res.hint ?? "").length > 0);
+    !res.ok && res.error.includes("Connection refused") && res.errorKind === "exec" && (res.hint ?? "").length > 0);
 }
 
 // ── D. status 解析各形态 ───────────────────────────────────────────────────
@@ -344,15 +355,24 @@ for (const [message, kind, excClass] of CLASSIFY_SAMPLES) {
 }
 
 {
-  // 分类 → 修复指引映射（testDatasource 出口）
-  const { exec } = fakeExec(() => wrapperReply(false, { excClass: "OperationalError", message: "Connection refused (127.0.0.1:5432)" }));
+  // 分类 → 修复指引映射（testDatasource 出口，CLI stderr 实测形态）
+  const { exec } = fakeExec(() => cliFail("❌ 连不上: (psycopg2.OperationalError) Connection refused (127.0.0.1:5432)"));
   const portRes = await testDatasource({ url: "postgresql://app@10.0.0.5:5432/d" }, exec);
   check("port 分类出口带端口修复指引",
     !portRes.ok && portRes.errorKind === "port" && (portRes.hint ?? "").includes("端口"));
-  const { exec: exec2 } = fakeExec(() => wrapperReply(false, { excClass: "OperationalError", message: "Access denied for user 'root'" }));
+  const { exec: exec2 } = fakeExec(() => cliFail("❌ 连不上: (pymysql.err.OperationalError) (1045, \"Access denied for user 'root'\")"));
   const authRes = await testDatasource({ url: "mysql+pymysql://root@10.0.0.5:3306/d" }, exec2);
   check("auth 分类出口带密码/账号修复指引",
     !authRes.ok && authRes.errorKind === "auth" && (authRes.hint ?? "").includes("密码"));
+  const { exec: exec3 } = fakeExec(() => cliFail("错误: URL 不含用户信息(@)，无法通过 --password 嵌入密码: mysql+pymysql://127.0.0.1:3306/db"));
+  const valRes = await testDatasource({ url: "mysql+pymysql://127.0.0.1:3306/db", password: "pw" }, exec3);
+  check("校验类文案（含 --password 字样）→ invalid_args 针对性指引，不误落 auth",
+    !valRes.ok && valRes.errorKind === "invalid_args" && (valRes.hint ?? "").includes("user@host"),
+    valRes.ok ? "unexpected ok" : `${valRes.errorKind}:${valRes.hint}`);
+  const { exec: exec4 } = fakeExec(() => cliFail("❌ 连不上: 连接 URL 不合法: notaurl（Could not parse SQLAlchemy URL from given URL string）"));
+  const urlRes = await testDatasource({ url: "notaurl" }, exec4);
+  check("URL 不合法（0.9.3 实测文案）→ invalid_args + 协议前缀指引",
+    !urlRes.ok && urlRes.errorKind === "invalid_args" && (urlRes.hint ?? "").includes("协议前缀"));
 }
 
 // ── F. importMetadata：全源分发（X35）+ 错误分类 + 进度脱敏 ──────────────────────
@@ -476,37 +496,6 @@ console.log("\n[G] removeDatasource（无秘密 argv：删除只带数据源名�
   const { exec: exec2 } = fakeExec(() => ({ exitCode: 1, stdout: "", stderr: "配置文件写入失败" }));
   const res2 = await removeDatasource("sales", exec2);
   check("通用删除失败 → 可读 hint", !res2.ok && (res2.hint ?? "").includes("稍后重试") && res2.error.includes("配置文件写入失败"));
-}
-
-// ── H. resolveGovioPython：解析与 fallback ─────────────────────────────────
-
-console.log("\n[H] resolveGovioPython（govio 工具环境解释器解析 + uv run fallback）");
-
-{
-  const dir = mkdtempSync(join(tmpdir(), "govio-uv-"));
-  const candidate = process.platform === "win32"
-    ? join(dir, "govio", "Scripts", "python.exe")
-    : join(dir, "govio", "bin", "python");
-  mkdirSync(join(candidate, ".."), { recursive: true });
-  writeFileSync(candidate, "");
-  const { exec, calls } = fakeExec((call) => (call.args.join(" ") === "tool dir" ? { stdout: dir, exitCode: 0 } : undefined));
-  const py = await resolveGovioPython(exec);
-  check("uv tool dir 下的 govio 解释器被解析（无 prefixArgs）",
-    py.file === candidate && py.prefixArgs.length === 0 && calls[0].args.join(" ") === "tool dir",
-    JSON.stringify(py));
-
-  const { exec: exec2 } = fakeExec((call) =>
-    call.args.join(" ") === "tool dir" ? { stdout: join(dir, "empty"), exitCode: 0 } : undefined);
-  const py2 = await resolveGovioPython(exec2);
-  check("tool dir 下无 govio 环境 → fallback uv run --from govio python",
-    py2.file === "uv" && JSON.stringify(py2.prefixArgs) === JSON.stringify(["run", "--from", "govio", "python"]));
-
-  const { exec: exec3 } = fakeExec((call) =>
-    call.args.join(" ") === "tool dir" ? { exitCode: 1, stdout: "", stderr: "uv 未安装" } : undefined);
-  const py3 = await resolveGovioPython(exec3);
-  check("uv tool dir 失败 → 同样 fallback（不抛错）",
-    py3.file === "uv" && JSON.stringify(py3.prefixArgs) === JSON.stringify(["run", "--from", "govio", "python"]));
-  rmSync(dir, { recursive: true, force: true });
 }
 
 // ── 汇总 ────────────────────────────────────────────────────────────────────

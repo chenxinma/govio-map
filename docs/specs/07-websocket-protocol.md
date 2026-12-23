@@ -309,9 +309,10 @@ REF:[{"billing": "{\"full_table_name\":\"billing\",...}"},{"df_query_1": "df_que
 `env_check`（环境自检修复）。每条 action 回一条 `onboarding_result`（`requestId` 可选关联）；
 长耗时动作（`init_graph`/`import_metadata`/`env_check`）进行中穿插 `onboarding_progress`。
 
-**凭据纪律**：`add_datasource`/`test_datasource` 的 `password` 只在「前端表单 ↔ 后端子进程
-stdin 管道」内流转（静态 python wrapper 驱动 govio `ConfigManager` 加密落盘），绝不进入
-LLM 上下文、日志、进程参数、环境变量；错误/进度消息均已脱敏。
+**凭据纪律**（X43，govio-cli ≥0.9.3）：`add_datasource`/`test_datasource` 的 `password` 只在
+「前端表单 ↔ 后端子进程」内流转——`onboard --add-datasource/--test-datasource --password`
+argv 直调（旧「静态 python wrapper + stdin 管道」通道已退役；密码仍由 govio
+`ConfigManager` 加密落盘），绝不进入 LLM 上下文与日志；错误/进度消息均已脱敏（redactSecrets）。
 
 ### 客户端消息
 
