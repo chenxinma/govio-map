@@ -2,10 +2,11 @@
  * X34 onboarding 后端通道（P1b）：onboard 状态检测 + 子进程驱动 govio-cli 完成
  * 图库初始化 / 数据源增删改 / 测试连接 / 测试模型 / 一键导元数据 / 环境自检。
  *
- * 凭据纪律（本模块核心约束）：govio-cli 只接受密码 via `--password`/URL（都是 argv），
- * 故凭据类操作（add_datasource / test_datasource）改走**静态 python wrapper + stdin
- * 管道**：wrapper 是静态字符串（无秘密），秘密只经 stdin 进入子进程，由 govio
- * `ConfigManager` 加密落盘——凭据零进入 LLM 上下文 / 日志 / 进程参数 / 环境变量。
+ * 凭据纪律（本模块核心约束）：凭据只来自 GUI 表单 payload，经 govio-cli ≥0.9.3
+ * `onboard --add-datasource/--test-datasource --password` 直调传给子进程 argv（旧
+ * 「静态 python wrapper + stdin 管道」通道随 0.9.3 退役），密码由 govio
+ * `ConfigManager` 加密落盘；凭据零进入 LLM 上下文 / 日志（ws-handler 不落凭据
+ * payload，错误/进度文本一律过 redactSecrets）。
  * 无秘密的操作（initGraph/removeDatasource/importMetadata/status）走常规 argv。
  *
  * 可测性（供 P3 verify:onboarding）：所有子进程交互经 `ExecFn` 注入（可 stub）；
@@ -13,8 +14,6 @@
  * 不依赖模块级隐藏状态。
  */
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import {
   ensureGovioCli,
@@ -40,7 +39,7 @@ export interface ExecResult {
 }
 
 export interface ExecOptions {
-  /** 写入子进程 stdin 后关闭（凭据通道；绝不落日志） */
+  /** 写入子进程 stdin 后关闭（可选通用能力；凭据通道自 0.9.3 改 argv 直调后无生产调用方） */
   input?: string;
   timeoutMs?: number;
   /** 实时输出行回调（进度消息用；调用方负责脱敏） */
@@ -225,147 +224,7 @@ export async function initGraph(
   return { ok: true, data: { backend: config.backend } };
 }
 
-// ── 凭据通道：静态 python wrapper + stdin JSON ────────────────────────────────
-
-/**
- * 静态 wrapper 源码（**无任何秘密**；秘密只经 stdin JSON 进入子进程）。
- * 复用 govio 安装包内函数：`add_datasource`（ConfigManager 加密落盘）、
- * `parse_cli_connect_args`（与 CLI 一致的 key=value 标量强转）、`_attach_password`
- * （独立密码嵌入 URL）；test_connection 用 sqlalchemy / duckdb 做只读探测，**不落盘**。
- * 异常消息在 wrapper 内先脱敏（替换密码与 URL 用户信息段），Node 侧再过 redactSecrets。
- */
-const GOVIO_WRAPPER_SOURCE = `
-import json, re, sys
-
-def _redact(msg, pw):
-    if pw:
-        msg = msg.replace(pw, "[REDACTED]")
-    return re.sub(r"(://[^/@\\s:]+):([^/@\\s]+)@", r"\\1:[REDACTED]@", msg)
-
-data = json.loads(sys.stdin.read())
-op = data.get("op")
-pw = data.get("password") or ""
-try:
-    connect_args = {}
-    if data.get("connect_args"):
-        from govio.cli.onboard import parse_cli_connect_args
-        connect_args = parse_cli_connect_args(
-            [f"{k}={v}" for k, v in data["connect_args"].items()]
-        )
-    if op == "add_datasource":
-        from govio.cli.onboard import add_datasource
-        add_datasource(
-            data["name"], data["url"],
-            connect_args=connect_args, password=data.get("password"),
-            overwrite=bool(data.get("overwrite")),
-        )
-        print(json.dumps({"ok": True}))
-    elif op == "test_connection":
-        url = data["url"]
-        if pw:
-            from govio.cli.onboard import _attach_password
-            url = _attach_password(url, pw)
-        if url.startswith("duckdb://"):
-            import duckdb
-            con = duckdb.connect(url[len("duckdb://"):], read_only=True)
-            try:
-                con.execute("SELECT 1")
-            finally:
-                con.close()
-        else:
-            from sqlalchemy import create_engine, text
-            engine = create_engine(url, connect_args=connect_args)
-            with engine.connect() as conn:
-                conn.execute(text("SELECT 1"))
-        print(json.dumps({"ok": True}))
-    else:
-        print(json.dumps({"ok": False, "excClass": "ValueError", "message": "unknown op: %s" % op}))
-except Exception as exc:  # noqa: BLE001 — 统一结构化出口
-    print(json.dumps({
-        "ok": False,
-        "excClass": type(exc).__name__,
-        "message": _redact(str(exc), pw)[:800],
-    }))
-`;
-
-/** govio 工具环境内可 `import govio.cli.onboard` 的解释器（uv tool 安装布局） */
-export interface GovioPython {
-  file: string;
-  /** file 为 `uv` 时的前置参数（fallback：uv run --from govio python） */
-  prefixArgs: string[];
-}
-
-/**
- * 解析 govio 工具环境的 python 解释器：Windows `<uv tool dir>/govio/Scripts/python.exe`、
- * POSIX `<uv tool dir>/govio/bin/python`；找不到时 fallback `uv run --from govio python`。
- */
-export async function resolveGovioPython(exec: ExecFn = defaultExec): Promise<GovioPython> {
-  try {
-    const res = await exec("uv", ["tool", "dir"], { timeoutMs: 15_000 });
-    if (res.exitCode === 0) {
-      const dir = res.stdout.trim();
-      const candidate =
-        process.platform === "win32"
-          ? join(dir, "govio", "Scripts", "python.exe")
-          : join(dir, "govio", "bin", "python");
-      if (dir && existsSync(candidate)) {
-        return { file: candidate, prefixArgs: [] };
-      }
-    }
-  } catch {
-    // fall through to uv run
-  }
-  return { file: "uv", prefixArgs: ["run", "--from", "govio", "python"] };
-}
-
-interface WrapperReply {
-  ok: boolean;
-  excClass?: string;
-  message?: string;
-}
-
-type WrapperRun =
-  | { ok: true }
-  | { ok: false; timedOut: boolean; message: string; excClass?: string };
-
-/** 以 stdin JSON 驱动静态 wrapper（凭据零 argv/env/日志）；stdout 末行 JSON 为结构化回执 */
-async function runGovioWrapper(
-  payload: Record<string, unknown>,
-  exec: ExecFn,
-  timeoutMs: number,
-): Promise<WrapperRun> {
-  const python = await resolveGovioPython(exec);
-  const res = await exec(python.file, [...python.prefixArgs, "-c", GOVIO_WRAPPER_SOURCE], {
-    input: JSON.stringify(payload),
-    timeoutMs,
-  });
-  if (res.timedOut) {
-    return { ok: false, timedOut: true, message: "timeout" };
-  }
-  const lines = res.stdout.trim().split("\n").filter(Boolean);
-  let reply: WrapperReply | null = null;
-  for (const line of lines) {
-    try {
-      const parsed = JSON.parse(line) as WrapperReply;
-      if (typeof parsed.ok === "boolean") reply = parsed;
-    } catch {
-      // 非 JSON 行（如告警）忽略，继续找结构化回执
-    }
-  }
-  if (!reply) {
-    return {
-      ok: false,
-      timedOut: false,
-      message: res.stderr.trim() || "wrapper 无结构化回执",
-    };
-  }
-  if (reply.ok) {
-    return { ok: true };
-  }
-  return { ok: false, timedOut: false, message: reply.message ?? "操作失败", excClass: reply.excClass };
-}
-
-// ── 数据源增删改（凭据走 stdin wrapper） ─────────────────────────────────────
+// ── 数据源增删改与测试连接（govio-cli ≥0.9.3 直调） ──────────────────────────
 
 /**
  * 数据源 URL 形态纠正（纯函数）：Windows 盘符路径统一为双斜杠 `duckdb://D:/...`——
@@ -379,30 +238,43 @@ export function normalizeDatasourceUrl(url: string): string {
   return m ? `duckdb://${m[1]}${m[2]}` : url;
 }
 
-/** 添加数据源（update = 同名 + overwrite：单次 ConfigManager.save，保留备份语义，无中间态） */
+/**
+ * 凭据类连接 argv（add/test 共用，0.9.3 CLI 直调）：--url 必带（入口统一纠正形态）；
+ * --password 仅在独立给出时携带（与 URL 内嵌密码互斥，CLI 校验「已包含密码」）；
+ * --connect-args k=v 可重复。密码由 GUI payload 直达子进程 argv，不进日志/LLM 上下文。
+ */
+function datasourceConnArgs(
+  url: string,
+  password?: string,
+  connectArgs?: Record<string, string>,
+): string[] {
+  const args = ["--url", normalizeDatasourceUrl(url)];
+  if (password) args.push("--password", password);
+  for (const [k, v] of Object.entries(connectArgs ?? {})) args.push("--connect-args", `${k}=${v}`);
+  return args;
+}
+
+/** 添加数据源（update = 同名 + --overwrite：单次 ConfigManager.save，保留备份语义，无中间态；密码由 CLI 进程内加密落盘） */
 export async function addDatasource(
   payload: WSOnboardingAddDatasource,
   exec: ExecFn = defaultExec,
 ): Promise<OnboardingResult<{ name: string }>> {
-  const run = await runGovioWrapper(
-    {
-      op: "add_datasource",
-      name: payload.name,
-      url: normalizeDatasourceUrl(payload.url),
-      password: payload.password,
-      connect_args: payload.connectArgs ?? {},
-      overwrite: payload.overwrite ?? false,
-    },
-    exec,
-    30_000,
-  );
-  if (run.ok) {
-    return { ok: true, data: { name: payload.name } };
-  }
-  if (run.timedOut) {
+  const args = [
+    "onboard",
+    "--add-datasource",
+    payload.name,
+    ...datasourceConnArgs(payload.url, payload.password, payload.connectArgs),
+  ];
+  if (payload.overwrite) args.push("--overwrite");
+  const res = await exec("govio-cli", args, { timeoutMs: 30_000 });
+  if (res.timedOut) {
     return fail("保存数据源超时", "timeout", "请重试；若反复超时请检查磁盘状态");
   }
-  return fail(run.message, "exec", datasourceHint(run.message));
+  if (res.exitCode === 0) {
+    return { ok: true, data: { name: payload.name } };
+  }
+  const message = (res.stderr.trim() || res.stdout.trim() || "添加数据源失败").slice(0, 800);
+  return fail(message, "exec", datasourceHint(message));
 }
 
 /** 删除数据源（无秘密，走 govio-cli argv；单次 save，图后端配置不受影响） */
@@ -422,7 +294,7 @@ export async function removeDatasource(
   );
 }
 
-// ── 测试连接（stdin wrapper 探测，不落盘） ───────────────────────────────────
+// ── 测试连接（CLI 直调探测，不落盘） ─────────────────────────────────────────
 
 export type ConnectionErrorKind = "dns" | "host" | "port" | "auth" | "timeout" | "other";
 
@@ -453,38 +325,42 @@ function datasourceHint(message: string): string {
   if (message.includes("已存在")) return "同名数据源已存在：勾选「覆盖」以更新，或换一个名称";
   if (message.includes("不含用户信息")) return "该 URL 不含用户信息（user@host），无法单独传密码：请把账号写进 URL（如 mysql+pymysql://user@host:3306/db），或去掉密码字段";
   if (message.includes("已包含密码")) return "URL 中已含密码，请清空单独的密码字段（二选一）";
-  if (message.includes("URL 格式无效")) return "URL 需包含协议前缀，如 mysql+pymysql://user@host:3306/db 或 duckdb://D:/path/to/file.duckdb";
+  if (message.includes("URL 格式无效") || message.includes("URL 不合法")) return "URL 需包含协议前缀，如 mysql+pymysql://user@host:3306/db 或 duckdb://D:/path/to/file.duckdb";
   return "请检查数据源名称与 URL 后重试";
 }
 
+/** 校验类失败文案标记（0.9.3 实测）：先于关键词分类，避免 `--password` 字样误落 auth */
+const VALIDATION_MARKERS = ["不含用户信息", "已包含密码", "URL 不合法", "需同时提供"];
+
 /**
- * 测试连接：stdin wrapper 内 sqlalchemy.create_engine(url).connect()（duckdb 走只读文件探测），
- * **探测不落盘**（凭据只在内存 + stdin 管道）。失败给分类（errorKind）+ 可读修复指引。
+ * 测试连接：`govio-cli onboard --test-datasource`（≥0.9.3，只测不落盘；成功 exit 0 +
+ * stdout「✅ 连接成功」，失败 exit 1 + stderr「❌ 连不上/错误:」）。失败先判校验类文案
+ * （不含用户信息 / URL 已含密码 / URL 不合法），其余按关键词分类 dns/host/port/auth/
+ * timeout/other + 可读修复指引。
  */
 export async function testDatasource(
   payload: WSOnboardingTestDatasource,
   exec: ExecFn = defaultExec,
 ): Promise<OnboardingResult<{ latencyMs: number }>> {
   const started = Date.now();
-  const run = await runGovioWrapper(
-    {
-      op: "test_connection",
-      url: normalizeDatasourceUrl(payload.url),
-      password: payload.password,
-      connect_args: payload.connectArgs ?? {},
-    },
-    exec,
-    payload.timeoutMs ?? 20_000,
+  const res = await exec(
+    "govio-cli",
+    ["onboard", "--test-datasource", ...datasourceConnArgs(payload.url, payload.password, payload.connectArgs)],
+    { timeoutMs: payload.timeoutMs ?? 20_000 },
   );
   const latencyMs = Date.now() - started;
-  if (run.ok) {
-    return { ok: true, data: { latencyMs } };
-  }
-  if (run.timedOut) {
+  if (res.timedOut) {
     return fail("连接超时", "timeout", CONNECTION_HINTS.timeout);
   }
-  const kind = classifyDatasourceError(run.message, run.excClass);
-  return fail(run.message, kind, CONNECTION_HINTS[kind]);
+  if (res.exitCode === 0) {
+    return { ok: true, data: { latencyMs } };
+  }
+  const message = (res.stderr.trim() || res.stdout.trim() || "连接失败").slice(0, 800);
+  if (VALIDATION_MARKERS.some((m) => message.includes(m))) {
+    return fail(message, "invalid_args", datasourceHint(message));
+  }
+  const kind = classifyDatasourceError(message);
+  return fail(message, kind, CONNECTION_HINTS[kind]);
 }
 
 // ── 测试模型（ModelRuntime 轻探测） ──────────────────────────────────────────
@@ -571,7 +447,7 @@ export interface ImportMetadataParams {
  * 失败分类（顺序重要：schema 错误文案也含「不存在」，必须先于 not_found 判）：
  *  - schema：未发现任何表/在元数据源中不存在或为空 → 原样转述 CLI 的「可导入的 schema」清单
  *  - not_found：数据源未配置 → 指引先添加
- *  - version：旧 CLI（<0.9.1）报「仅支持 DuckDB」→ 升级引导（MIN 已抬 0.9.1，此分支是锁旧版环境的兜底）
+ *  - version：旧 CLI（<0.9.1）报「仅支持 DuckDB」→ 升级引导（MIN 已抬 0.9.3，此分支是锁旧版环境的兜底）
  *  - connection：CLI 包装过的连接/账号错误（实测文案「读取元数据失败…请检查网络/账号配置」）
  *  - 连接类兜底：复用 classifyDatasourceError（auth/host/port/timeout/dns）+ CONNECTION_HINTS（裸 sqlalchemy 异常形态）
  *  - exec：其余通用失败

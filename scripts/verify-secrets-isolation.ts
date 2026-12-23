@@ -12,8 +12,8 @@
  *  4. 拦截行为：真实 `setupWebSocket` + stub session（registerHooks 注入 agent/graph-query 桩），
  *     prompt/steer/followUp 三通道命中不进 LLM（stub session 零调用）+ secret_redirect 回执；
  *     干净消息正对照（证明探针存活）
- *  5. 凭据通道不变量：假 exec 捕获 addDatasource/testDatasource，断言密码只经 stdin
- *     `opts.input`，file/args 永不含明文；错误回执经 redactSecrets 二次脱敏
+ *  5. 凭据通道不变量（X43：≥0.9.3 CLI argv 直调）：假 exec 捕获 addDatasource/testDatasource，
+ *     断言 argv 映射精确、stdin 通道零使用、python wrapper 机制退役；错误回执经 redactSecrets 脱敏
  *  6. 零日志泄露：server/ 源码静态扫描（console.* 不得直写 msg.content/.password/opts.input）
  *     + 针对性正则断言 makePrompt / tool result / onboarding 日志行已脱敏
  *  7. 拦截留痕 sidecar 零明文（临时目录实测 recordSecretGuardAudit：只记哈希，读回/坏行/删除）
@@ -328,9 +328,9 @@ registerHooks({
   rmSync(sessionDir, { recursive: true, force: true });
 }
 
-// ── E. 凭据通道不变量（假 exec：密码只经 stdin，argv 零明文） ────────────────
+// ── E. 凭据通道不变量（假 exec：≥0.9.3 CLI argv 直调，stdin/日志/LLM 上下文零凭据） ──
 
-console.log("\n[E] 凭据通道不变量（addDatasource/testDatasource：秘密只走 stdin JSON）");
+console.log("\n[E] 凭据通道不变量（addDatasource/testDatasource：CLI argv 直调，python wrapper 退役）");
 
 interface ExecCall {
   file: string;
@@ -338,16 +338,15 @@ interface ExecCall {
   opts?: ExecOptions;
 }
 
-function fakeExec(wrapperReply: Partial<ExecResult>): { exec: ExecFn; calls: ExecCall[] } {
+function fakeExec(cliReply: Partial<ExecResult>): { exec: ExecFn; calls: ExecCall[] } {
   const calls: ExecCall[] = [];
   const exec: ExecFn = async (file, args, opts) => {
     calls.push({ file, args, opts });
-    if (args[0] === "tool") return { stdout: "", stderr: "", exitCode: 1, timedOut: false };
     return {
-      stdout: wrapperReply.stdout ?? '{"ok":true}',
-      stderr: wrapperReply.stderr ?? "",
-      exitCode: wrapperReply.exitCode ?? 0,
-      timedOut: wrapperReply.timedOut ?? false,
+      stdout: cliReply.stdout ?? "",
+      stderr: cliReply.stderr ?? "",
+      exitCode: cliReply.exitCode ?? 0,
+      timedOut: cliReply.timedOut ?? false,
     };
   };
   return { exec, calls };
@@ -358,58 +357,64 @@ const SECRET_URL = "mysql+pymysql://app@10.0.0.5:3306/sales";
 {
   const { exec, calls } = fakeExec({});
   const res = await addDatasource({ name: "sales", url: SECRET_URL, password: PW_URI, connectArgs: { charset: "utf8mb4" }, overwrite: false }, exec);
-  const wrapper = calls.find((c) => c.args.includes("-c"));
+  const call = calls.find((c) => c.file === "govio-cli");
   check("addDatasource 成功回执", res.ok && res.data.name === "sales");
   check(
-    "wrapper 调用的 file 与 args.join(' ') 零密码明文",
-    wrapper !== undefined && !wrapper.file.includes(PW_URI) && !wrapper.args.join(" ").includes(PW_URI),
+    "CLI 直调 argv 映射（--add-datasource + --url/--password/--connect-args，密码由 GUI payload 直达）",
+    call !== undefined && JSON.stringify(call.args) === JSON.stringify(
+      ["onboard", "--add-datasource", "sales", "--url", SECRET_URL, "--password", PW_URI, "--connect-args", "charset=utf8mb4"]),
+    JSON.stringify(call?.args),
   );
-  check(
-    "wrapper 调用的 argv 也不含 URL 明文（凭据类载荷全走 stdin）",
-    wrapper !== undefined && !wrapper.args.join(" ").includes(SECRET_URL),
-  );
-  const input = JSON.parse(wrapper?.opts?.input ?? "{}") as Record<string, unknown>;
-  check("秘密只在 opts.input：password 原值直达 stdin JSON", input.password === PW_URI);
-  check(
-    "stdin JSON 载荷完整（op/name/url/connectArgs/overwrite 透传）",
-    input.op === "add_datasource" && input.name === "sales" && input.url === SECRET_URL
-      && JSON.stringify(input.connect_args) === JSON.stringify({ charset: "utf8mb4" }) && input.overwrite === false,
-  );
-  check("其余调用（uv tool dir 探测）同样零明文", calls.every((c) => !c.args.join(" ").includes(PW_URI) && (c.opts?.input ?? "").includes(PW_URI) === (c === wrapper)));
+  check("stdin 通道零使用（opts.input 为 undefined；无任何 `python -c` 注入调用）",
+    call !== undefined && call.opts?.input === undefined && calls.every((c) => !c.args.includes("-c")));
+  check("overwrite=false → 不带 --overwrite（不静默覆盖同名数据源）",
+    call !== undefined && !call.args.includes("--overwrite"));
 }
 
 for (const overwrite of [true, false] as const) {
   const { exec, calls } = fakeExec({});
   await addDatasource({ name: "sales", url: SECRET_URL, password: PW_URI, overwrite }, exec);
-  const input = JSON.parse(calls.find((c) => c.args.includes("-c"))?.opts?.input ?? "{}") as Record<string, unknown>;
-  check(`overwrite=${overwrite} 语义透传进 stdin JSON`, input.overwrite === overwrite);
+  check(`overwrite=${overwrite} → --overwrite 旗标有无与语义一致`,
+    calls[0].args.includes("--overwrite") === overwrite);
 }
 {
   const { exec, calls } = fakeExec({});
   await addDatasource({ name: "sales", url: SECRET_URL }, exec);
-  const input = JSON.parse(calls.find((c) => c.args.includes("-c"))?.opts?.input ?? "{}") as Record<string, unknown>;
-  check("overwrite 缺省为 false（不静默覆盖同名数据源）", input.overwrite === false && input.password === undefined);
+  check("无密码 → argv 不带 --password（不注入空凭据参数）", !calls[0].args.includes("--password"));
 }
 
 {
   const { exec, calls } = fakeExec({});
   const res = await testDatasource({ url: SECRET_URL, password: PW_URI, timeoutMs: 5_000 }, exec);
-  const wrapper = calls.find((c) => c.args.includes("-c"));
-  const input = JSON.parse(wrapper?.opts?.input ?? "{}") as Record<string, unknown>;
+  const call = calls.find((c) => c.file === "govio-cli");
   check("testDatasource 成功回执带 latencyMs", res.ok && res.data.latencyMs >= 0);
-  check("testDatasource 秘密同样只走 stdin", input.op === "test_connection" && input.password === PW_URI
-    && wrapper !== undefined && !wrapper.args.join(" ").includes(PW_URI));
+  check("testDatasource argv 映射（--test-datasource + --url/--password 直达，timeoutMs 透传，零 stdin）",
+    call !== undefined && JSON.stringify(call.args) === JSON.stringify(
+      ["onboard", "--test-datasource", "--url", SECRET_URL, "--password", PW_URI])
+      && call.opts?.timeoutMs === 5_000 && call.opts?.input === undefined,
+    JSON.stringify(call?.args));
 }
 
 {
-  // wrapper 回执里夹带明文（如数据库原生报错带密码）→ Node 侧 redactSecrets 二次脱敏
-  const { exec } = fakeExec({ stdout: `{"ok":false,"excClass":"OperationalError","message":"access denied for password=${PW_URI}"}` });
+  // CLI stderr 回显带密码的 URL（0.9.3 校验/连接错误均可能回显）→ fail() redactSecrets 脱敏
+  const { exec } = fakeExec({
+    exitCode: 1,
+    stderr: `❌ 连不上: (pymysql.err.OperationalError) (1045, "Access denied for user 'app'") password=${PW_URI} URL: mysql+pymysql://app:${PW_URI}@10.0.0.5:3306/sales`,
+  });
   const res = await testDatasource({ url: SECRET_URL, password: PW_URI }, exec);
   check(
-    "错误回执经 redactSecrets 二次脱敏（error 零明文）",
+    "错误回执经 redactSecrets 脱敏（error 零明文）",
     !res.ok && !res.error.includes(PW_URI) && res.error.includes("[REDACTED]"),
     res.ok ? "unexpected ok" : res.error,
   );
+}
+
+{
+  // 结构性不变量：python 注入机制不得回潮（X43 退役 GOVIO_WRAPPER_SOURCE）
+  const onboardingSrc = readFileSync(join(process.cwd(), "server", "onboarding.ts"), "utf8");
+  check("python wrapper 注入机制已退役（GOVIO_WRAPPER_SOURCE/resolveGovioPython/runGovioWrapper/\"-c\" 零残留）",
+    !onboardingSrc.includes("GOVIO_WRAPPER_SOURCE") && !onboardingSrc.includes("resolveGovioPython")
+      && !onboardingSrc.includes("runGovioWrapper") && !onboardingSrc.includes('"-c"'));
 }
 
 // ── F. 零日志泄露（静态扫描 + 针对性脱敏断言） ──────────────────────────────

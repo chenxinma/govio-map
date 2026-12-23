@@ -174,8 +174,9 @@ export const WSOnboardingGraphConfigSchema = Type.Object(
 export type WSOnboardingGraphConfig = Static<typeof WSOnboardingGraphConfigSchema>;
 
 /**
- * add_datasource 数据源载荷。password 只在「前端表单 ↔ 后端子进程 stdin」通道流转：
- * 不进 LLM 上下文、日志、进程参数、环境变量（X34 秘密结构性路由）。
+ * add_datasource 数据源载荷。password 只在「前端表单 ↔ 后端子进程」通道流转
+ * （govio-cli ≥0.9.3 `onboard --add-datasource --password` argv 直调）：
+ * 不进 LLM 上下文与日志（X34 秘密结构性路由，X43 随 0.9.3 改直调）。
  */
 export const WSOnboardingAddDatasourceSchema = Type.Object(
   {
@@ -189,7 +190,7 @@ export const WSOnboardingAddDatasourceSchema = Type.Object(
 );
 export type WSOnboardingAddDatasource = Static<typeof WSOnboardingAddDatasourceSchema>;
 
-/** test_datasource 载荷（探测不落盘；凭据只在内存 + stdin 管道） */
+/** test_datasource 载荷（探测不落盘；govio-cli ≥0.9.3 `--test-datasource` argv 直调，不进日志/LLM 上下文） */
 export const WSOnboardingTestDatasourceSchema = Type.Object(
   {
     url: Type.String(),
@@ -341,7 +342,7 @@ export const WSClientMessageSchema = Type.Union([
   messageSchema("onboarding_action", Type.Object({
     requestId: Type.Optional(Type.String()),
     payload: WSOnboardingActionPayloadSchema,
-  }), "X34 onboarding（P1b）：payload 判别联合驱动 status/init_graph/add_datasource/remove_datasource/test_datasource/test_model/import_metadata/env_check；凭据只在表单↔子进程 stdin 通道流转，不进 LLM/日志/argv/env"),
+  }), "X34 onboarding（P1b）：payload 判别联合驱动 status/init_graph/add_datasource/remove_datasource/test_datasource/test_model/import_metadata/env_check；凭据只在表单↔后端子进程通道流转（≥0.9.3 CLI argv 直调），不进 LLM/日志"),
 ]);
 
 export type WSClientMessage = Static<typeof WSClientMessageSchema>;
