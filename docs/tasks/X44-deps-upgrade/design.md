@@ -70,6 +70,20 @@
 4. pi-subagents 0.91 已移除 bundled `pi-subagents` skill，`server/agent.ts` 的
    `skillsOverride` 中 `name === "pi-subagents"` 保留项成为 no-op（无害，可清理）。
 5. 旧 `node_modules` 增量 `npm install` 不会刷新 `.bin/tsc` 链接（仍可能指向 TS6），
-   升级后需 `rm -rf node_modules && npm ci`；后续可在 README 或升级说明中提示。
+   升级后需 `rm -rf node_modules && npm ci`；已写入 `docs/release-v0.8.8.md`
+   「升级前必读」显眼位置（PR #79 评审 I3）。
 6. 未接纳项（按用户此前裁决/评估）：typescript 7 直接替换 peer 方案（不可行）、
    eslint `--legacy-peer-deps` 强制安装（不可行）。
+
+## 评审跟进（PR #79，verdict 可合，0 低 + 4 信息）
+
+- **I1 合并后真机视觉冒烟（待办）**：jsdom 断言只覆盖行为面，CSS/渲染层需真机点一遍——
+  整理画布 `fitView` 边距（`'15%'`）、`.react-flow__*` 覆写样式（绿/紫边、Handle、动画）、
+  小地图点击跳转（X30）、边拖拽/选中/删除（onNodesChange/onEdgesChange 新链路）、
+  ShareView 只读渲染、预览表排序/筛选/翻页交互。
+- **I2 双编译器权威口径（已采纳）**：发布门禁以 `tsc -b`（TS7.1.2 native）为准，
+  eslint（TS6 API）仅承担规则面；跟踪 typescript-eslint #13457 落地后收敛回单编译器。
+- **I3 干净安装注意事项（已采纳）**：已写入 release notes 顶部「⚠ 升级前必读」
+  并保留在本文件遗留 5。
+- **I4 jsdom 31 engines 收窄（已采纳提示）**：`^22.22.2 || ^24.15.0 || >=26.0.0`，
+  只影响 devDependency 安装面（npx 消费者不受影响），已在 release notes 提示旧 Node 22.x 贡献者。

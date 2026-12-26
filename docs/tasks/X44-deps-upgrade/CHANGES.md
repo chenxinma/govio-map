@@ -25,3 +25,12 @@
 | `docs/tasks/X44-deps-upgrade/CHANGES.md` | 本文件 |
 | `docs/tasks/X44-deps-upgrade/verification.md` | 验证命令与关键输出 |
 | `docs/task-plan.json` | crossCutting 新增 X44 条目（含 history）+ `updatedAt` 刷新；PR 台账登记 `x44-deps-upgrade` → PR #79 |
+
+## 评审跟进（PR #79，verdict 可合，0 低 + 4 信息）
+
+| 项 | 处理 |
+|---|---|
+| I1 合并后真机视觉冒烟 | 记入 `design.md` 遗留待办（fitView 边距 / `.react-flow__*` 样式 / 小地图点击 / 边拖拽选中删除 / ShareView / 预览表交互） |
+| I2 双编译器权威口径 | 落入 `design.md` 遗留与 `docs/release-v0.8.8.md` 已知取舍，并补 X44 acceptance：发布门禁以 `tsc -b`（TS7.1.2）为准，eslint 仅规则面，跟踪 #13457 收敛 |
+| I3 干净安装提示 | `docs/release-v0.8.8.md` 顶部新增「⚠ 升级前必读：先干净安装」小节（含 `tsc --version` / `tsc6 --version` 自检命令） |
+| I4 jsdom 31 engines 收窄 | 写入 release notes（devDependency 安装面提示：Node `^22.22.2 || ^24.15.0 || >=26.0.0`）与 design.md 评审跟进 |

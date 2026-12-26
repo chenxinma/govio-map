@@ -63,6 +63,27 @@ npx govio-map@0.8.8
 
 前置:Node.js(LTS)+ [uv](https://docs.astral.sh/uv/) + 任一 AI 供应商 API Key。
 
+## ⚠ 升级前必读：先干净安装（旧工作区 / 其他 worktree / 开发机）
+
+切到本版（或合入本版依赖变更）后，**首次必须**删除旧 `node_modules` 再安装：
+
+```bash
+rm -rf node_modules && npm ci
+```
+
+原因：TypeScript 7 改为双别名并行后，增量 `npm install` 可能不会重链
+`node_modules/.bin/tsc`，旧链接仍指向 TS 6（build 看似能跑，实际没用上 TS 7 native）。
+安装后自检：
+
+```bash
+./node_modules/.bin/tsc --version   # 应为 Version 7.1.2
+./node_modules/.bin/tsc6 --version  # 应为 Version 6.0.3
+```
+
+CI 是全新 `npm ci`，不受此影响。另：devDependency `jsdom@31.3.0` 的 engines 为
+`^22.22.2 || ^24.15.0 || >=26.0.0`，使用旧 Node 22.x 的贡献者安装开发依赖会失败
+（`npx govio-map` 消费者不受影响）。
+
 ## 验证基线
 
 合并态全量复跑:脚本断言 **907**(逐项不变)、vitest integration **41 文件 · 593 例**、
@@ -71,9 +92,9 @@ UI **14 文件 · 118 例**;build / lint / verify 全绿。TS 7 验证:`tsc --ve
 
 ## 已知取舍
 
-- **从旧环境升级需干净安装**：直接增量 `npm install` 后旧 `node_modules/.bin/tsc` 可能仍指向
-  TS 6（npm 未重链 bin），建议 `rm -rf node_modules && npm ci`；验证 `./node_modules/.bin/tsc --version`
-  应为 `7.1.2`。
+- **双编译器并存的权威口径（过渡态）**：发布门禁以 `tsc -b`（TypeScript 7.1.2 native）为准，
+  eslint/typescript-eslint（经 TS 6 API）仅承担规则面；跟踪 typescript-eslint #13457
+  落地后收敛回单编译器。
 - **typescript-eslint 暂时仍依赖 TS 6 API**：TS 7.1 的原生 lint 后端是实验性能力且仍有未闭合项
   （#13457/#13407），本版不启用；`projectService.EXPERIMENTAL_backend` 不在本仓配置中。
 - **pi-subagents 0.91 工具拆分是破坏面**：若用户侧全局 `AGENTS.md`/权限规则/提示词引用了旧

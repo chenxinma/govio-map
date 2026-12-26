@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roadmap": "docs/ROADMAP.md",
-  "updatedAt": "2026-12-26T16:58:00+08:00",
+  "updatedAt": "2026-12-26T17:55:00+08:00",
   "statusFlow": [
     "pending",
     "in_progress",
@@ -1043,7 +1043,7 @@
       "status": "done",
       "kr": null,
       "dependsOn": [],
-      "note": "用户 2026-12-26 指令：按 ncu 扫描结果升级依赖并检查兼容性风险 → 建立分支 chore/deps-upgrade 分 6 波实施并每波独立验证。关键决策：① TypeScript 7.1 不直装（typescript-eslint@8.77.0 peer 仍 <6.1.0，TS7.1 原生 lint 后端仍 experimental #13457），改官方双别名并行（typescript=npm:@typescript/typescript6@^6.0.2 供 TS6 API + tsc6，@typescript/native=npm:typescript@^7.1.2 供 tsc），删除 overrides.typescript；② react-table v9 用显式 tableFeatures 而非 stockFeatures（仅注册所需特性 + sortFns 注册表），保留 issue #63 空值沉底逻辑；③ xyflow v13 changeset applyTo + fitView padding 改 '15%' + CSS @layer 层序；④ pi ≥1.5.0（#10488）上游修复 Windows 路径大小写比较，verify:cwd 两条旧 bug 复现断言改写为新语义（13 项不变）；⑤ pi-subagents 0.91 工具面重写，本仓无旧工具引用，冒烟加载零报错；⑥ 版本 0.8.7 → 0.8.8 + release notes，随本 PR 交付。遗留见 docs/tasks/X44-deps-upgrade/design.md（pi-ai 未声明直接依赖 / tsconfig strict 未显式 / TS7 原生 lint 后端待稳定 / 旧 node_modules 需干净安装）。",
+      "note": "用户 2026-12-26 指令：按 ncu 扫描结果升级依赖并检查兼容性风险 → 建立分支 chore/deps-upgrade 分 6 波实施并每波独立验证。关键决策：① TypeScript 7.1 不直装（typescript-eslint@8.77.0 peer 仍 <6.1.0，TS7.1 原生 lint 后端仍 experimental #13457），改官方双别名并行（typescript=npm:@typescript/typescript6@^6.0.2 供 TS6 API + tsc6，@typescript/native=npm:typescript@^7.1.2 供 tsc），删除 overrides.typescript；② react-table v9 用显式 tableFeatures 而非 stockFeatures（仅注册所需特性 + sortFns 注册表），保留 issue #63 空值沉底逻辑；③ xyflow v13 changeset applyTo + fitView padding 改 '15%' + CSS @layer 层序；④ pi ≥1.5.0（#10488）上游修复 Windows 路径大小写比较，verify:cwd 两条旧 bug 复现断言改写为新语义（13 项不变）；⑤ pi-subagents 0.91 工具面重写，本仓无旧工具引用，冒烟加载零报错；⑥ 版本 0.8.7 → 0.8.8 + release notes，随本 PR 交付。遗留见 docs/tasks/X44-deps-upgrade/design.md（pi-ai 未声明直接依赖 / tsconfig strict 未显式 / TS7 原生 lint 后端待稳定 / 旧 node_modules 需干净安装）。 评审（PR #79，COMMENTED，0 低 + 4 信息，verdict 可合）：I1 真机视觉冒烟清单入 design.md 遗留待合并后执行；I2 双编译器权威口径（发布门禁以 tsc -b TS7 为准，eslint 仅规则面，跟踪 typescript-eslint #13457 收敛）已入 design.md 与 release notes；I3 干净安装提示已提到 release notes 顶部「升级前必读」；I4 jsdom 31 engines 收窄已提示旧 Node 22.x 贡献者。",
       "scope": [
         "W1：27 个 patch/minor 依赖升级（react 19.3.1、vite 8.4.6、vitest 5.1.2、eslint 10.17、typescript-eslint 8.77、tailwind 4.3.5、zustand 5.1.1、lucide-react 1.96、typebox 1.4.12、fflate 0.8.4 等）+ fflate UnzipFileInfo 补 mtime/attrs",
         "W2：@xyflow/react 12.12→13.1（canvas-store changeset applyTo、CanvasToolbar fitView padding '15%'、index.css @layer theme, base, xyflow, components, utilities）",
@@ -1059,7 +1059,8 @@
         "pi 1.12 + pi-subagents 0.91：verify:cwd 13/13（断言锁定 #10488 新语义）、DefaultResourceLoader 加载扩展零报错",
         "TypeScript 7 双别名：.bin/tsc=7.1.2、.bin/tsc6=6.0.3、tsc -b --force 通过、lint 0 error",
         "package.json/lock 根条目 version=0.8.8 且 docs/release-v0.8.8.md 就绪；X44 三件套落 docs/tasks/X44-deps-upgrade/",
-        "verify 全跑后 git status --porcelain 干净；PR 由用户合并"
+        "verify 全跑后 git status --porcelain 干净；PR 由用户合并",
+        "评审信息项已落文档：双编译器权威口径（发布门禁以 tsc -b TS7.1.2 为准，eslint 仅规则面，跟踪 #13457 收敛单编译器）；真机视觉冒烟清单纯 record 于 design.md 遗留待合并后执行；干净安装提示置于 release-v0.8.8.md 显眼位置"
       ],
       "outputDir": "docs/tasks/X44-deps-upgrade/",
       "history": [
@@ -1074,6 +1075,12 @@
           "at": "2026-12-26T16:50:00+08:00",
           "by": "main-session",
           "note": "实现与验证完成：6 个升级 commit（e952686 低风险 / 04a3a43 xyflow13 / 8830a59 react-table9 / 2ab8afb pi1.12+pi-subagents0.91 / d85902b jsdom31 / 0aab386 TS7 双别名）+ 版本 0.8.8 与 release notes；每波 build/lint/verify 全绿，基线零回归（脚本 907、integration 41·593、UI 14·118）；verify:cwd 断言随 pi ≥1.5.0 #10488 改写（13/13）；TS7 实测 tsc 7.1.2 / tsc6 6.0.3 / tsc -b --force 1.8s；干净 npm ci 后复跑全绿。PR #79 已开（https://github.com/chenxinma/govio-map/pull/79）待用户合并。"
+        },
+        {
+          "status": "done",
+          "at": "2026-12-26T17:55:00+08:00",
+          "by": "main-session",
+          "note": "PR #79 评审到（chenxinma，COMMENTED，可合，0 低 + 4 信息）；采纳 I2/I3/I4 文档修订（task-plan / release notes / design.md / CHANGES.md），I1 合并后真机视觉冒烟清单记入 design.md 遗留；docs-only commit，代码零改动，CI 重跑。"
         }
       ]
     }
