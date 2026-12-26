@@ -6,20 +6,21 @@
  * 覆盖：
  *  1. canonicalizeCwd：win32 上把大小写错误的路径规范为磁盘真实大小写；幂等；
  *     路径不存在时原样返回不抛错；非 win32 平台原样返回
- *  2. bug 复现：pi SessionManager.continueRecent 按会话头 cwd 大小写敏感过滤，
- *     cwd 大小写与历史会话头不符时历史会话静默落选、指向尚未落盘的新会话文件
- *     （即后端静默新建空会话，本次修复的 bug）
- *  3. 修复效果：归一化后的 cwd 命中历史会话头（会话头为前向斜杠写法同样命中，
- *     分隔符差异不影响匹配），且更新但属于其它 cwd 的会话不会被误选
+ *  2. 上游 pi 会话匹配语义（`SessionManager.continueRecent`）：会话头为前向斜杠写法
+ *     同样命中；**pi-coding-agent ≥ 1.5.0 起**上游修复了 Windows 路径大小写比较
+ *     （#10488，`pathsEqual` 在 win32 上 case-fold），大小写不符的 cwd 也能命中
+ *     同一历史会话（X7 的 `applyCanonicalCwd` 保留为双保险）
+ *  3. 修复效果：归一化后的 cwd 命中历史会话头，且更新但属于其它 cwd 的会话
+ *     不会被误选
  *  4. SessionManager.list 同一过滤语义（/sessions 会话列表）：归一化后可见，
- *     大小写不符时不可见
+ *     大小写不符时上游同样可见（#10488）；其它项目会话不混入
  *  5. applyCanonicalCwd：进程以错误大小写 chdir 后恢复为磁盘规范大小写、幂等
  *
  * 全部使用 tmp 目录下的伪会话头（`{"type":"session",...,"cwd":...}` 首行），
  * 不依赖真实 pi 会话、纯本地可跑。依赖大小写不敏感文件系统（Windows）的断言
  * 在无法构造大小写漂移的平台上跳过并明示。任一断言失败退出码为 1。
  */
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve as nodeResolvePath } from "node:path";
 import { SessionManager, type SessionInfo } from "@earendil-works/pi-coding-agent";
@@ -96,12 +97,12 @@ try {
   check("会话头为前向斜杠写法同样命中（分隔符差异不影响匹配）",
     sameFile(SessionManager.continueRecent(canonicalProject.replaceAll("\\", "/"), sessionsDir).getSessionFile(), hitFile));
   if (caseDrift) {
+    // pi-coding-agent ≥ 1.5.0（#10488）在 win32 上对路径比较 case-fold，
+    // 大小写不符的 cwd 现在也能命中同一历史会话（X7 当时的上游 bug 已修）
     const raw = SessionManager.continueRecent(wrongCaseProject, sessionsDir);
-    // 未命中时 SessionManager 指向一个尚未落盘的新会话文件（即后端静默新建空会话）
-    const rawFile = raw.getSessionFile();
-    check("bug 复现：cwd 大小写与会话头不符时历史会话静默落选（→ 新建空会话）",
-      rawFile === undefined || !existsSync(rawFile),
-      `实际选中已存在会话 ${rawFile ?? "(无)"}`);
+    check("上游语义：cwd 大小写与会话头不符时仍命中同一历史会话（pi ≥1.5.0 #10488）",
+      sameFile(raw.getSessionFile(), hitFile),
+      `实际选中 ${raw.getSessionFile() ?? "(无)"}`);
 
     const fixed = SessionManager.continueRecent(canonicalizeCwd(wrongCaseProject), sessionsDir);
     check("修复后：归一化 cwd 命中历史会话", sameFile(fixed.getSessionFile(), hitFile),
@@ -115,7 +116,8 @@ try {
   check("其它项目会话不混入", !okList.some((s) => sameFile(s.path, otherFile)));
   if (caseDrift) {
     const wrongList: SessionInfo[] = await SessionManager.list(wrongCaseProject, sessionsDir);
-    check("大小写不符时会话不可见（列表面板同 bug）", !wrongList.some((s) => sameFile(s.path, hitFile)));
+    check("上游语义：大小写不符时会话列表同样可见（pi ≥1.5.0 #10488）",
+      wrongList.some((s) => sameFile(s.path, hitFile)));
   }
 
   console.log("[4] applyCanonicalCwd（进程 cwd 归一）");

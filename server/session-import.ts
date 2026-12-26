@@ -191,6 +191,9 @@ export function inspectBundleEntries(zipBytes: Uint8Array): UnzipFileInfo[] {
           size: info.size,
           originalSize: info.originalSize,
           compression: info.compression,
+          // fflate 0.8.4 起 UnzipFileInfo 新增必填字段（zip 元数据里的时间与属性）
+          mtime: info.mtime,
+          attrs: info.attrs,
         });
         return false; // 元数据遍历：不解压任何条目
       },

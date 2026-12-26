@@ -12,6 +12,10 @@ import { realpathSync } from "node:fs";
  * 修法（不 patch pi 内部，从源头保证 cwd 一致）：win32 上用 `fs.realpathSync.native`
  * 取磁盘规范大小写并 `process.chdir`，使 `process.cwd()` 与会话头记录的 cwd
  * （磁盘规范大小写）大小写一致。
+ *
+ * 现状（pi-coding-agent ≥ 1.5.0）：上游已修 Windows 路径大小写比较（#10488，
+ * `pathsEqual` 在 win32 上 case-fold），未归一化的 cwd 也能命中会话；本模块保留为
+ * 双保险（会话头/进程 cwd 写法仍以磁盘规范大小写为准，跨平台行为不变）。
  */
 
 /**

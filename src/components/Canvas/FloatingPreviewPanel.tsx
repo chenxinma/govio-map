@@ -1,11 +1,7 @@
 import { useRef, useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  useReactTable,
+  useTable,
   flexRender,
-  getCoreRowModel,
-  getSortedRowModel,
-  getFilteredRowModel,
-  getPaginationRowModel,
   type ColumnDef,
   type SortingState,
   type ColumnFiltersState,
@@ -26,7 +22,16 @@ import {
 } from 'lucide-react';
 import type { PreviewPanel } from '../../store/canvas-store';
 import { useCanvasStore } from '../../store/canvas-store';
-import { numericSort, textIncludes, toTsvCell, type PreviewRow } from './preview-table-utils';
+import {
+  numericSort,
+  textIncludes,
+  toTsvCell,
+  previewTableFeatures,
+  type PreviewRow,
+} from './preview-table-utils';
+
+/** 本表列定义类型（TanStack Table v9 起 ColumnDef 需带 TFeatures 泛型） */
+type PreviewColumnDef = ColumnDef<typeof previewTableFeatures, PreviewRow>;
 
 const PAGE_SIZE = 10;
 
@@ -87,7 +92,7 @@ export default function FloatingPreviewPanel({ panel }: { panel: PreviewPanel })
   );
 
   const { columns, nameById } = useMemo(() => {
-    const indexCol: ColumnDef<PreviewRow> = {
+    const indexCol: PreviewColumnDef = {
       id: '__rowIndex',
       header: '#',
       cell: (info) => info.row.original.rowIndex,
@@ -100,7 +105,7 @@ export default function FloatingPreviewPanel({ panel }: { panel: PreviewPanel })
     // '__rowIndex' 预置给行号列，防数据列同名撞车（PR #64 复核 nit）
     const usedIds = new Set<string>(['__rowIndex']);
     const names = new Map<string, string>();
-    const dataCols: ColumnDef<PreviewRow>[] = data.columns.map((col) => {
+    const dataCols: PreviewColumnDef[] = data.columns.map((col) => {
       let id = col.name;
       for (let n = 2; usedIds.has(id); n += 1) id = `${col.name} (${n})`;
       usedIds.add(id);
@@ -115,7 +120,7 @@ export default function FloatingPreviewPanel({ panel }: { panel: PreviewPanel })
         },
         header: col.name,
         cell: (info) => String(info.getValue() ?? ''),
-        sortingFn: isNumeric ? numericSort : 'auto',
+        sortFn: isNumeric ? numericSort : 'auto',
         sortUndefined: isNumeric ? 'last' : undefined,
         filterFn: textIncludes,
       };
@@ -123,7 +128,8 @@ export default function FloatingPreviewPanel({ panel }: { panel: PreviewPanel })
     return { columns: [indexCol, ...dataCols], nameById: names };
   }, [data.columns]);
 
-  const table = useReactTable({
+  const table = useTable({
+    features: previewTableFeatures,
     data: rows,
     columns,
     state: { sorting, columnFilters, globalFilter },
@@ -135,15 +141,12 @@ export default function FloatingPreviewPanel({ panel }: { panel: PreviewPanel })
     // 与字符串列首击升序不一致，预览表统一从升序开始
     sortDescFirst: false,
     initialState: { pagination: { pageIndex: 0, pageSize: PAGE_SIZE } },
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
   });
 
   const filteredRowCount = table.getFilteredRowModel().rows.length;
   const isFiltering = globalFilter.trim() !== '' || columnFilters.length > 0;
-  const pageIndex = table.getState().pagination.pageIndex;
+  // v9 起 table.getState() 移除，直接读 table.state（默认订阅全部已注册状态切片）
+  const pageIndex = table.state.pagination.pageIndex;
   const rangeStart = filteredRowCount === 0 ? 0 : pageIndex * PAGE_SIZE + 1;
   const rangeEnd = Math.min((pageIndex + 1) * PAGE_SIZE, filteredRowCount);
 

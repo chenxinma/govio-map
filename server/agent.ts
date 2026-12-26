@@ -79,7 +79,8 @@ function declareHostPiPackageRoot(): void {
 export async function agentSetup() {
   // Resolve cwd at call time (module-level evaluation would be too early).
   // X7: canonicalize on-disk casing first — Windows preserves the launch-path
-  // casing in process.cwd(), but pi matches session-header cwds case-sensitively.
+  // casing in process.cwd(). pi >= 1.5.0 also compares paths case-insensitively
+  // on Windows (#10488), keeping this as defense-in-depth.
   const cwd = applyCanonicalCwd();
   declareHostPiPackageRoot();
 
@@ -149,8 +150,8 @@ export async function getOrCreateSession(forceNew = false, opts?: SessionCreateO
   if (session) return session;
   if (!resLoader) throw Error("Agent not ready.");
 
-  // X7: cwd must be disk-canonical (case included) for SessionManager's
-  // case-sensitive session-header matching to resume the recent session.
+  // X7: keep the cwd disk-canonical (case included) so session headers and
+  // process.cwd() agree; pi >= 1.5.0 also case-folds Windows paths (#10488).
   const cwd = applyCanonicalCwd();
   const dir = getSessionDir();
   const useRecent = !resumedOnce && !forceNew;
