@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roadmap": "docs/ROADMAP.md",
-  "updatedAt": "2026-12-26T16:50:00+08:00",
+  "updatedAt": "2026-12-26T16:58:00+08:00",
   "statusFlow": [
     "pending",
     "in_progress",
@@ -1073,7 +1073,7 @@
           "status": "done",
           "at": "2026-12-26T16:50:00+08:00",
           "by": "main-session",
-          "note": "实现与验证完成：6 个升级 commit（e952686 低风险 / 04a3a43 xyflow13 / 8830a59 react-table9 / 2ab8afb pi1.12+pi-subagents0.91 / d85902b jsdom31 / 0aab386 TS7 双别名）+ 版本 0.8.8 与 release notes；每波 build/lint/verify 全绿，基线零回归（脚本 907、integration 41·593、UI 14·118）；verify:cwd 断言随 pi ≥1.5.0 #10488 改写（13/13）；TS7 实测 tsc 7.1.2 / tsc6 6.0.3 / tsc -b --force 1.8s；干净 npm ci 后复跑全绿。PR 待用户合并。"
+          "note": "实现与验证完成：6 个升级 commit（e952686 低风险 / 04a3a43 xyflow13 / 8830a59 react-table9 / 2ab8afb pi1.12+pi-subagents0.91 / d85902b jsdom31 / 0aab386 TS7 双别名）+ 版本 0.8.8 与 release notes；每波 build/lint/verify 全绿，基线零回归（脚本 907、integration 41·593、UI 14·118）；verify:cwd 断言随 pi ≥1.5.0 #10488 改写（13/13）；TS7 实测 tsc 7.1.2 / tsc6 6.0.3 / tsc -b --force 1.8s；干净 npm ci 后复跑全绿。PR #79 已开（https://github.com/chenxinma/govio-map/pull/79）待用户合并。"
         }
       ]
     }
@@ -1141,7 +1141,8 @@
     "x39-x40-review-l1": "https://github.com/chenxinma/govio-map/pull/74",
     "release-v0.8.6": "https://github.com/chenxinma/govio-map/pull/75",
     "x43-onboard-cli-direct": "https://github.com/chenxinma/govio-map/pull/77",
-    "release-v0.8.7": "https://github.com/chenxinma/govio-map/pull/78"
+    "release-v0.8.7": "https://github.com/chenxinma/govio-map/pull/78",
+    "x44-deps-upgrade": "https://github.com/chenxinma/govio-map/pull/79"
   },
   "verificationBaseline": {
     "updatedAt": "2026-12-23T21:05:00+08:00",

@@ -24,4 +24,4 @@
 | `docs/tasks/X44-deps-upgrade/design.md` | 方案与取舍 + 遗留问题 |
 | `docs/tasks/X44-deps-upgrade/CHANGES.md` | 本文件 |
 | `docs/tasks/X44-deps-upgrade/verification.md` | 验证命令与关键输出 |
-| `docs/task-plan.json` | crossCutting 新增 X44 条目（含 history）+ `updatedAt` 刷新；PR 台账登记 `x44-deps-upgrade`（PR 打开后补记） |
+| `docs/task-plan.json` | crossCutting 新增 X44 条目（含 history）+ `updatedAt` 刷新；PR 台账登记 `x44-deps-upgrade` → PR #79 |
