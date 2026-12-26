@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roadmap": "docs/ROADMAP.md",
-  "updatedAt": "2026-12-26T21:30:00+08:00",
+  "updatedAt": "2026-12-26T21:32:00+08:00",
   "statusFlow": [
     "pending",
     "in_progress",
@@ -1093,7 +1093,7 @@
     {
       "id": "X45",
       "title": "画布表关系刷新通道：sourceTable 按 qualifiedName upsert + 关系重算补边（消灭「先建节点后导关系」的失效态）",
-      "status": "in_progress",
+      "status": "done",
       "kr": null,
       "dependsOn": [],
       "note": "用户指令（2026-12-26）：从会话 .govio/sessions/2026-12-26T12-04-06-889Z_01a2b23c-9e69-71b9-8643-e44d2d78b115.jsonl 复盘「加载 chocolate_relationships.json 为何 20 步」后立项。取证：该轮 20 次 tool call 中 7 次（第 56-68 行）是 agent 逐文件翻 server/extensions/govio-canvas.ts、src/store/canvas-store.ts、server/table-relations.ts 确认「有没有办法刷新已有 sourceTable 的关系」——结论是没有：① govio_create_source_table 只在节点创建那一刻调 resolveTableRelations，4 个节点在 RELATES_TO 进图之前建好，tableRelations 为空且带 tableRelationsError（degraded）；② canvas-store.createGovioNode 只对 dataFrame 按 dfName 去重，sourceTable 重复创建会生成重复节点（agent 因此不敢重调）；③ 表间语义边只在「新 sourceTable 入画布」时由 tableSemanticEdgeCandidates 建一次，无 reconcile/刷新 action。这是 agent 侧真实缺口（先建节点、后导关系是常见顺序），不是一次性失误。govio 侧对应改进（meta rel 严格校验/报告口径/query 报错可读性）已推送至 govio 仓 task-plan round11（Q1/Q2/Q3）。",
@@ -1126,6 +1126,13 @@
           "at": "2026-12-26T21:20:00+08:00",
           "by": "main-session",
           "note": "用户指令「开启本项目改进」：主会话亲自实现（单写者），分支 feat/x45-source-table-relation-refresh。设计要点：① sourceTable 事件按 qualifiedName 严格 upsert（同 qualifiedName 不重复建节点，字段/关系刷新、清 tableRelationsError）；② 新增工具 govio_refresh_source_table_relations 推 sourceTableRelations 事件，刷新既有节点关系并按匹配规则重算语义边（含关系移除收敛）；③ 不改新建节点路径与 hydrateSession 不重算边取舍。"
+        }
+        ,
+        {
+          "status": "done",
+          "at": "2026-12-26T21:32:00+08:00",
+          "by": "main-session",
+          "note": "实现与验证完成（PR #80：https://github.com/chenxinma/govio-map/pull/80 待用户合并）：table-relations.ts 新增 findSourceTableNodeIds / planTableSemanticEdgeSync；canvas-store createGovioNode 拦截 sourceTableRelations 刷新与 sourceTable upsert；新工具 govio_refresh_source_table_relations；docs/specs 02/05/06/09 + .pi/APPEND_SYSTEM.md 同步；新增 tests/integration/table-relation-refresh.test.ts 9 例；build/lint/verify 全绿（脚本 907 逐项不变、integration 42·602、UI 14·118），verificationBaseline 已同步。"
         }
       ]
     }
