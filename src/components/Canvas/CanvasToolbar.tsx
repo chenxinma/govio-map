@@ -65,7 +65,8 @@ export default function CanvasToolbar() {
    */
   const handleAutoLayout = useCallback(() => {
     autoLayout();
-    setTimeout(() => void fitView({ padding: 0.15, duration: 300 }), 0);
+    // xyflow v13：fitViewOptions.padding 无单位值按像素解释，百分比必须带 '%' 后缀
+    setTimeout(() => void fitView({ padding: '15%', duration: 300 }), 0);
   }, [autoLayout, fitView]);
 
   return (

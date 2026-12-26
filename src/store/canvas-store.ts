@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Node, Edge, Connection, OnNodesChange, OnEdgesChange } from '@xyflow/react';
-import { addEdge, applyNodeChanges, applyEdgeChanges, Position } from '@xyflow/react';
+import { addEdge, Position } from '@xyflow/react';
 import type { CanvasNodeData, DataFrameNodeData, ReferencedNode, RerunRecord, SemanticRef } from '../types';
 import { lineageEdge, withSemanticHandles, lineageKindOf } from '../utils/lineage';
 import {
@@ -227,12 +227,13 @@ export const useCanvasStore = create<CanvasStore>()(
   rerunErrors: {},
 
   onNodesChange: (changes) => {
-    set({ nodes: applyNodeChanges(changes, get().nodes) });
+    // xyflow v13：onNodesChange 收到 NodeChangeset，用 applyTo 应用（applyNodeChanges 已不再导出）
+    set({ nodes: changes.applyTo(get().nodes) });
   },
 
   onEdgesChange: (changes) => {
     const { nodes, edges } = get();
-    const nextEdges = applyEdgeChanges(changes, edges);
+    const nextEdges = changes.applyTo(edges);
     const removedIds = new Set<string>();
     for (const change of changes) {
       if (change.type === 'remove' && 'id' in change && change.id) removedIds.add(change.id);
