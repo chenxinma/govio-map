@@ -103,17 +103,37 @@ function refreshLineageState(nodes: Node[], edges: Edge[], nodeId: string): { no
   return { nodes: nextNodes, edges: additions.length > 0 ? [...kept, ...additions] : kept };
 }
 
-/** X45：sourceTable 关系三键重建（先清后按事件写；无关系/无降级时不残留旧键） */
+/**
+ * X45：sourceTable 关系三键重建（先清后按事件写；无关系/无降级时不残留旧键）。
+ *
+ * 评审 I1（瞬时降级保守保留）：事件带 `tableRelationsError` 但无任何关系（刷新工具不传 fields，图谱瞬时失败），
+ * 且旧节点有 `tableRelationsSource === 'graph'` 的非空关系时，保留旧关系与来源、仅叠加 error 留痕
+ * （不因一次降级把既有 graph 关系/语义边清掉）；图谱恢复正常 `ok` 且无关系时仍然清空（关系确实被删除）。
+ */
 function applyTableRelationKeys(
   base: Record<string, unknown>,
   event: Pick<CanvasEvent, "tableRelations" | "tableRelationsSource" | "tableRelationsError">,
 ): Record<string, unknown> {
+  const prevRelations = base.tableRelations;
+  const prevSource = base.tableRelationsSource;
   const next: Record<string, unknown> = { ...base };
   delete next.tableRelations;
   delete next.tableRelationsSource;
   delete next.tableRelationsError;
-  if (event.tableRelations && event.tableRelations.length > 0) next.tableRelations = event.tableRelations;
-  if (event.tableRelationsSource) next.tableRelationsSource = event.tableRelationsSource;
+  const eventRelations = event.tableRelations && event.tableRelations.length > 0 ? event.tableRelations : undefined;
+  const degradedNoRelations = eventRelations === undefined && typeof event.tableRelationsError === 'string' && event.tableRelationsError.length > 0;
+  if (eventRelations) {
+    next.tableRelations = eventRelations;
+    if (event.tableRelationsSource) next.tableRelationsSource = event.tableRelationsSource;
+  } else if (
+    degradedNoRelations &&
+    Array.isArray(prevRelations) &&
+    prevRelations.length > 0 &&
+    prevSource === 'graph'
+  ) {
+    next.tableRelations = prevRelations;
+    next.tableRelationsSource = prevSource;
+  }
   if (event.tableRelationsError) next.tableRelationsError = event.tableRelationsError;
   return next;
 }

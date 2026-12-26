@@ -50,11 +50,15 @@
 0. X45 增量入口（在分配 nodeId 之前拦下，不新建节点、不定位）：
    - `nodeType === "sourceTableRelations"`：按 `qualifiedName` 归一全等优先 / `tableName`（+schema）定位既有
      sourceTable 节点（未命中才退回变体兜底，见 `src/utils/table-relations.ts` 的 `findSourceTableNodeIds`），
-     重建关系三键（`tableRelations` / `tableRelationsSource` / `tableRelationsError`，先清后按事件重设），
-     再用 `planTableSemanticEdgeSync` 重算 touched 节点的表间语义边（新增/更新/移除）；
+     重建关系三键（`tableRelations` / `tableRelationsSource` / `tableRelationsError`，先清后按事件重设；
+     **X45 评审 I1 保守保留**：事件带 `tableRelationsError` 且无任何关系时，若旧节点仅 `graph` 来源的非空关系
+     则保留旧关系与来源、仅叠加 error 留痕，避免瞬时降级清掉好关系），
+     再用 `planTableSemanticEdgeSync` 重算 touched 节点的表间语义边（新增/更新/移除；
+     **只动「至少一端为 touched」的边**，不删与本次刷新无关的表间边）；
      找不到任何匹配节点时 `console.warn` 后忽略（**不建节点**）
    - `nodeType === "sourceTable"` 且严格匹配到既有节点（`qualifiedName` 归一全等优先；仅兜底缺 qualifiedName
-     的旧节点 tableName 全等；**不做变体兜底**避免同名跨库误合并）：**upsert**——节点 id / position / lineage
+     的旧节点 tableName 全等；**不做变体兜底**避免同名跨库误合并；同名多命中且节点间 schema 不一致时返回空
+     放弃匹配走新建）：**upsert**——节点 id / position / lineage
      不动，`fields` 非空才覆盖，标注标量仅事件提供时覆盖，关系三键按事件重设（`tableRelationsError` 随之自动
      清除或更新），并重算该节点的表间语义边（不重复建边）
 1. 生成 ID: `nextId('gov')` (如 gov-1, gov-2)

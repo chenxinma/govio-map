@@ -314,7 +314,15 @@ export function findSourceTableNodeIds(
       if (effectiveSchema && nodeSchema && normalizeTableKey(effectiveSchema) !== normalizeTableKey(nodeSchema)) return false;
       return true;
     });
-    if (byName.length > 0) return byName.map((n) => n.id);
+    if (byName.length > 0) {
+      // 评审 L1（strict 模糊多命中）：strict 且命中多个节点时，若 schema 不一致（含一方缺失）→ 放弃匹配，
+      // 宁可走新建也不误合并同名跨库节点；schema 全一致（历史重复节点）才允许全部命中做纠正。
+      if (strict && byName.length > 1) {
+        const schemas = new Set(byName.map((n) => normalizeTableKey(str(dataOf(n)?.schema) ?? '')));
+        if (schemas.size > 1) return [];
+      }
+      return byName.map((n) => n.id);
+    }
   }
   if (strict) return [];
   const refKeys = new Set<string>();
@@ -363,17 +371,21 @@ export function planTableSemanticEdgeSync(
   const nodeById = new Map(allNodes.map((n) => [n.id, n]));
   const touched = (touchedNodeIds ?? []).filter((id) => nodeById.has(id));
   if (touched.length === 0) return { upsert: [], removeEdgeIds: [] };
+  const touchedSet = new Set(touched);
 
   const isSourceTable = (n: TableNodeLike | undefined): boolean => {
     const d = dataOf(n ?? ({} as TableNodeLike));
     return d?.type === 'sourceTable';
   };
 
-  // 现有语义边（两端口均为 sourceTable）按节点对索引
+  // 现有语义边（两端口均为 sourceTable）按节点对索引。
+  // 评审 M1：只收「至少一端在 touched 里」的边——否则刷新子集时，与 touched 无关的既有边
+  // 会因不在 desired 里而被误删（多表逐事件刷新时甚至只剩最后一张表的边）。
   const existingByPair = new Map<string, TableEdgeLike>();
   for (const e of edges ?? []) {
     if (lineageKindOf(e) !== 'semantic') continue;
     if (!isSourceTable(nodeById.get(e.source)) || !isSourceTable(nodeById.get(e.target))) continue;
+    if (!touchedSet.has(e.source) && !touchedSet.has(e.target)) continue;
     existingByPair.set(pairKey(e.source, e.target), e);
   }
 

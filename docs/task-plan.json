@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roadmap": "docs/ROADMAP.md",
-  "updatedAt": "2026-12-26T21:32:00+08:00",
+  "updatedAt": "2026-12-26T21:40:00+08:00",
   "statusFlow": [
     "pending",
     "in_progress",
@@ -1134,6 +1134,13 @@
           "by": "main-session",
           "note": "实现与验证完成（PR #80：https://github.com/chenxinma/govio-map/pull/80 待用户合并）：table-relations.ts 新增 findSourceTableNodeIds / planTableSemanticEdgeSync；canvas-store createGovioNode 拦截 sourceTableRelations 刷新与 sourceTable upsert；新工具 govio_refresh_source_table_relations；docs/specs 02/05/06/09 + .pi/APPEND_SYSTEM.md 同步；新增 tests/integration/table-relation-refresh.test.ts 9 例；build/lint/verify 全绿（脚本 907 逐项不变、integration 42·602、UI 14·118），verificationBaseline 已同步。"
         }
+        ,
+        {
+          "status": "done",
+          "at": "2026-12-26T21:40:00+08:00",
+          "by": "main-session",
+          "note": "PR #80 评审处置（M1/L1/I1 全采纳）：M1 planTableSemanticEdgeSync 只收至少一端在 touched 的既有边（修「刷新子集/多表逐事件刷新误删无关表间边」）；L1 strict byName 多命中且 schema 不一致返回空放弃匹配；I1 degraded 无关系时保留既有 graph 关系仅叠加 error（ok 空结果才清）；+4 例测试；integration 42·602 → 42·606。"
+        }
       ]
     }
   ],
@@ -1204,9 +1211,9 @@
     "x44-deps-upgrade": "https://github.com/chenxinma/govio-map/pull/79"
   },
   "verificationBaseline": {
-    "updatedAt": "2026-12-26T21:30:00+08:00",
+    "updatedAt": "2026-12-26T21:40:00+08:00",
     "source": "唯一事实源：CI 断言数看板（.github/workflows/scripts/assertion-dashboard.mjs）从这里读基线，脚本内不再硬编码数字（X23，解 X16 design.md 遗留 1）。",
-    "note": "数字口径 = Windows 全量（npm run verify 全跑）。ubuntu 上 verify:cwd 的 caseDrift 闸门固定 SKIP 7 项，由 platformSkip 显式建模，不得把 SKIP 报成漂移。合并了改变断言数的 PR 后必须同步更新本对象（看板只 warn 不红，但漂移告警会污染 annotations）。 最近一次同步：X26 + PR #50（2026-11-17，合并态 main 62c46bc 独立复跑：脚本 671 逐项不变；vitest 30·452 → 33·476，其中 X26 贡献 +1 文件/+17 例（cors-preflight，30·452→31·469），PR #50「模型/思考档链路」贡献 +2 文件/+7 例（pending-ack 与 model-select）；UI 9·84 → 10·87，全部来自 PR #50 的 model-select.test.tsx。 同步（2026-11-28，X34 P3，feat/x34-onboarding-gui 全跑）：新增 verify:secrets-isolation（149）与 verify:onboarding（55）两项脚本断言，脚本合计 671 → **875**；vitest 计数随 X34 P2 上调：integration 34·495 → **35·500**、UI 11·98 → **12·103**（onboarding-wizard / settings 等向导用例）。注意 verify:integration = 裸 vitest run，其文件/用例数**包含** tests/ui。PR #50 由用户的另一条交互会话直接实现并合并，task-plan 内暂无对应任务条目，仅有 docs/tasks/BUGFIX-model-thinking-sync.md。） 同步（2026-11-25，合并态 main 21a6138 独立复跑）：PR #52（X30 小地图点击跳转）贡献 +1 UI 文件/+8 例；PR #53（X27 整包校验和）贡献 +11 例（其中 3 例落在 tests/ui）⇒ integration 33·476 → **34·495**、UI 10·87 → **11·98**；脚本断言 671 逐项不变（92/71/119/148/39/54/77/13 + 58）。PR #54（X31 workflow）与 #55（X29 升版）不改断言。 同步（2026-12-12，v0.8.4 发版，合并态 main f7da111 独立复跑：77/77 断言、全 vitest 36·513、UI 13·116）：PR #62/#64 新增 tests/ui/preview-table.test.tsx（+1 文件/+13 例，含复核补 2 例）⇒ integration 35·500 → 36·513、UI 12·103 → 13·116；脚本断言 883 不变。 同步（2026-12-17，X36/PR #66 合并态 main 4b94349 独立复跑）：新增 tests/integration/api-base-discipline.test.ts（API 基址纪律静态扫描护栏，+1 文件/+4 例，含评审 L1 多行形态自测）⇒ integration 36·513 → **37·517**；脚本断言 883 逐项不变；UI 13·116 不变。 同步（2026-12-17，X35/PR #67 + X37/PR #68 合并态 main 413a0a8 独立复跑）：X35 改 verify-onboarding F 组（非 DuckDB 门控断言 → 全源分发五分类，63→67）⇒ 脚本合计 883 → **887**；X37 新增 static-server.test.ts（7 例）+ api-base-discipline location.port 零残留（1 例）+ share-link wsBaseFrom（3 例）⇒ integration 37·517 → **38·528**；UI 13·116 不变（jsdom 3000→3001 推导与原手写 port+1 等价，零改动通过）。 同步（2026-12-18，X38 分支 feat/x38-lineage-index 全跑）：新增 tests/integration/lineage-index.test.ts（26 例）与 lineage-store.test.ts（11 例）⇒ integration 38·528 → **40·565**；UI 13·116 不变；脚本断言 887 逐项不变（verify-manifest 仅 1 项语义更新，数量不变）。 追加同步（2026-12-18，X38 冒烟后续修）：新增 tests/ui/report-node-lineage.test.tsx 与 lineage-store 2 例 ⇒ integration 40·565 → **41·569**、UI 13·116 → **14·118**；脚本 887 不变。 评审修正同步（2026-12-19，X38 PR #70 review）：integration 41·569 → **41·576**（+7 例，全部为评审项断言）；UI 14·118、脚本 887 不变。 同步（2026-12-19，X39/X40/X41 三 PR #71/#72/#73 合并态 main a585fd5 独立复跑）：X41 +9 vitest、X40 verify:export 148→158（脚本+10）、X39 verify:lineage +9（脚本+9）+7 vitest。三 PR 文件零重叠、合并顺序任意，统一基线按增量加和：脚本 887→906、integration 41·576→41·592、UI 14·118 不变（评审 I3 算术核实）。评审 L1 follow-up PR #74（导出 evidence 脏元素防崩 + reconcile 升级保留原 id）待合并，合并后脚本→908、integration→593。 同步（2026-12-19，L1 follow-up PR #74 + release PR #75 合并态 main 89c8051 独立复跑）：#74 verify:export 158→160（+2 脏元素断言）+ integration +1（撞 id 用例）；脚本 906→908、integration 41·592→41·593、UI 14·118 不变。版本升至 0.8.6（#75，package.json/lock 顶层两处），npm 发布待用户触发（publish.yml workflow_dispatch）。 同步（2026-12-23，X43 分支 feat/onboard-cli-direct-093 全跑）：verify:secrets-isolation 149→148（E 段凭据通道断言随 CLI argv 直调重写，净 -1，含新增 python 注入防回潮结构护栏）；verify:onboarding 67→67（H 段 resolveGovioPython 4 断言删除，B/C/E 段重写净增 4）；脚本合计 908→907；integration 41·593、UI 14·118 不变。 同步（2026-12-26，X45 分支 feat/x45-source-table-relation-refresh 全跑）：新增 tests/integration/table-relation-refresh.test.ts（+1 文件/+9 例，sourceTable upsert / sourceTableRelations 刷新事件 / 关系收敛 / 刷新工具链路）⇒ integration 41·593 → **42·602**；脚本断言 907 逐项不变，UI 14·118 不变。",
+    "note": "数字口径 = Windows 全量（npm run verify 全跑）。ubuntu 上 verify:cwd 的 caseDrift 闸门固定 SKIP 7 项，由 platformSkip 显式建模，不得把 SKIP 报成漂移。合并了改变断言数的 PR 后必须同步更新本对象（看板只 warn 不红，但漂移告警会污染 annotations）。 最近一次同步：X26 + PR #50（2026-11-17，合并态 main 62c46bc 独立复跑：脚本 671 逐项不变；vitest 30·452 → 33·476，其中 X26 贡献 +1 文件/+17 例（cors-preflight，30·452→31·469），PR #50「模型/思考档链路」贡献 +2 文件/+7 例（pending-ack 与 model-select）；UI 9·84 → 10·87，全部来自 PR #50 的 model-select.test.tsx。 同步（2026-11-28，X34 P3，feat/x34-onboarding-gui 全跑）：新增 verify:secrets-isolation（149）与 verify:onboarding（55）两项脚本断言，脚本合计 671 → **875**；vitest 计数随 X34 P2 上调：integration 34·495 → **35·500**、UI 11·98 → **12·103**（onboarding-wizard / settings 等向导用例）。注意 verify:integration = 裸 vitest run，其文件/用例数**包含** tests/ui。PR #50 由用户的另一条交互会话直接实现并合并，task-plan 内暂无对应任务条目，仅有 docs/tasks/BUGFIX-model-thinking-sync.md。） 同步（2026-11-25，合并态 main 21a6138 独立复跑）：PR #52（X30 小地图点击跳转）贡献 +1 UI 文件/+8 例；PR #53（X27 整包校验和）贡献 +11 例（其中 3 例落在 tests/ui）⇒ integration 33·476 → **34·495**、UI 10·87 → **11·98**；脚本断言 671 逐项不变（92/71/119/148/39/54/77/13 + 58）。PR #54（X31 workflow）与 #55（X29 升版）不改断言。 同步（2026-12-12，v0.8.4 发版，合并态 main f7da111 独立复跑：77/77 断言、全 vitest 36·513、UI 13·116）：PR #62/#64 新增 tests/ui/preview-table.test.tsx（+1 文件/+13 例，含复核补 2 例）⇒ integration 35·500 → 36·513、UI 12·103 → 13·116；脚本断言 883 不变。 同步（2026-12-17，X36/PR #66 合并态 main 4b94349 独立复跑）：新增 tests/integration/api-base-discipline.test.ts（API 基址纪律静态扫描护栏，+1 文件/+4 例，含评审 L1 多行形态自测）⇒ integration 36·513 → **37·517**；脚本断言 883 逐项不变；UI 13·116 不变。 同步（2026-12-17，X35/PR #67 + X37/PR #68 合并态 main 413a0a8 独立复跑）：X35 改 verify-onboarding F 组（非 DuckDB 门控断言 → 全源分发五分类，63→67）⇒ 脚本合计 883 → **887**；X37 新增 static-server.test.ts（7 例）+ api-base-discipline location.port 零残留（1 例）+ share-link wsBaseFrom（3 例）⇒ integration 37·517 → **38·528**；UI 13·116 不变（jsdom 3000→3001 推导与原手写 port+1 等价，零改动通过）。 同步（2026-12-18，X38 分支 feat/x38-lineage-index 全跑）：新增 tests/integration/lineage-index.test.ts（26 例）与 lineage-store.test.ts（11 例）⇒ integration 38·528 → **40·565**；UI 13·116 不变；脚本断言 887 逐项不变（verify-manifest 仅 1 项语义更新，数量不变）。 追加同步（2026-12-18，X38 冒烟后续修）：新增 tests/ui/report-node-lineage.test.tsx 与 lineage-store 2 例 ⇒ integration 40·565 → **41·569**、UI 13·116 → **14·118**；脚本 887 不变。 评审修正同步（2026-12-19，X38 PR #70 review）：integration 41·569 → **41·576**（+7 例，全部为评审项断言）；UI 14·118、脚本 887 不变。 同步（2026-12-19，X39/X40/X41 三 PR #71/#72/#73 合并态 main a585fd5 独立复跑）：X41 +9 vitest、X40 verify:export 148→158（脚本+10）、X39 verify:lineage +9（脚本+9）+7 vitest。三 PR 文件零重叠、合并顺序任意，统一基线按增量加和：脚本 887→906、integration 41·576→41·592、UI 14·118 不变（评审 I3 算术核实）。评审 L1 follow-up PR #74（导出 evidence 脏元素防崩 + reconcile 升级保留原 id）待合并，合并后脚本→908、integration→593。 同步（2026-12-19，L1 follow-up PR #74 + release PR #75 合并态 main 89c8051 独立复跑）：#74 verify:export 158→160（+2 脏元素断言）+ integration +1（撞 id 用例）；脚本 906→908、integration 41·592→41·593、UI 14·118 不变。版本升至 0.8.6（#75，package.json/lock 顶层两处），npm 发布待用户触发（publish.yml workflow_dispatch）。 同步（2026-12-23，X43 分支 feat/onboard-cli-direct-093 全跑）：verify:secrets-isolation 149→148（E 段凭据通道断言随 CLI argv 直调重写，净 -1，含新增 python 注入防回潮结构护栏）；verify:onboarding 67→67（H 段 resolveGovioPython 4 断言删除，B/C/E 段重写净增 4）；脚本合计 908→907；integration 41·593、UI 14·118 不变。 同步（2026-12-26，X45 分支 feat/x45-source-table-relation-refresh 全跑）：新增 tests/integration/table-relation-refresh.test.ts（+1 文件/+9 例，sourceTable upsert / sourceTableRelations 刷新事件 / 关系收敛 / 刷新工具链路）⇒ integration 41·593 → **42·602**（评审处置 +4 例 → **42·606**）；脚本断言 907 逐项不变，UI 14·118 不变。",
     "scripts": {
       "verify:manifest": 92,
       "verify:rerun": 71,
@@ -1230,7 +1237,7 @@
     "vitest": {
       "verify:integration": {
         "files": 42,
-        "tests": 602
+        "tests": 606
       },
       "verify:ui": {
         "files": 14,

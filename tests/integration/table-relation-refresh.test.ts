@@ -334,3 +334,162 @@ describe("X45：govio_refresh_source_table_relations 工具", () => {
     expect(edges.every((e) => (e.data as Record<string, unknown>).lineageKind === "semantic")).toBe(true);
   });
 });
+
+describe("X45 评审处置：M1 部分刷新保边 / L1 strict 模糊命中 / I1 降级保留", () => {
+  beforeEach(() => {
+    flushGovioNodes();
+    useCanvasStore.getState().clearCanvas();
+  });
+
+  const createTable = (qualified: string, table: string, over: Partial<CanvasEvent> = {}) => {
+    useCanvasStore.getState().createGovioNode(sourceTableEvent({
+      title: table,
+      tableName: table,
+      qualifiedName: qualified,
+      ...over,
+    }));
+  };
+
+  it("M1：刷新子集不动「两端都未 touched」的既有语义边", () => {
+    // dim_product → dim_country 已有语义边（与 fact 无关）
+    const productRel: TableRelation[] = [{
+      targetTable: DIM_COUNTRY,
+      relationshipType: "many_to_one",
+      sourceColumns: ["country_id"],
+      targetColumns: ["country_id"],
+      targetQualifiedName: DIM_COUNTRY,
+    }];
+    createTable(DIM_PRODUCT, "dim_product", { tableRelations: productRel, tableRelationsSource: "graph" });
+    createTable(DIM_COUNTRY, "dim_country");
+    expect(useCanvasStore.getState().edges).toHaveLength(1);
+    const unrelatedEdgeId = useCanvasStore.getState().edges[0].id;
+
+    // 只刷新 fact（关系指向 dim_product）：不得删掉 dim_product → dim_country 边
+    createTable(FACT, "fact_sales");
+    useCanvasStore.getState().createGovioNode({
+      type: "govio_node_create",
+      nodeType: "sourceTableRelations",
+      title: FACT,
+      qualifiedName: FACT,
+      tableRelations: [relationsFromStar()[0]],
+      tableRelationsSource: "graph",
+    });
+    let state = useCanvasStore.getState();
+    expect(state.nodes).toHaveLength(3);
+    expect(state.edges).toHaveLength(2);
+    expect(state.edges.some((e) => e.id === unrelatedEdgeId)).toBe(true);
+
+    // 刷新 fact 为「ok 且无关系」：只清 fact 自己的边，无关边仍保留
+    useCanvasStore.getState().createGovioNode({
+      type: "govio_node_create",
+      nodeType: "sourceTableRelations",
+      title: FACT,
+      qualifiedName: FACT,
+    });
+    state = useCanvasStore.getState();
+    expect(state.edges).toHaveLength(1);
+    expect(state.edges[0].id).toBe(unrelatedEdgeId);
+  });
+
+  it("M1：多表逐事件连续刷新后 3 条语义边稳定（不再只剩最后一张表的边）", () => {
+    for (const [qualified, table] of [
+      [FACT, "fact_sales"],
+      [DIM_PRODUCT, "dim_product"],
+      [DIM_COUNTRY, "dim_country"],
+      [DIM_CHANNEL, "dim_channel"],
+    ] as const) {
+      createTable(qualified, table, { tableRelationsError: "degraded" });
+    }
+    const emit = (qualified: string, relations?: TableRelation[]) => {
+      useCanvasStore.getState().createGovioNode({
+        type: "govio_node_create",
+        nodeType: "sourceTableRelations",
+        title: qualified,
+        qualifiedName: qualified,
+        ...(relations ? { tableRelations: relations, tableRelationsSource: "graph" as const } : {}),
+      });
+      return useCanvasStore.getState().edges;
+    };
+    expect(emit(FACT, relationsFromStar())).toHaveLength(3);
+    expect(emit(DIM_PRODUCT)).toHaveLength(3);
+    expect(emit(DIM_COUNTRY)).toHaveLength(3);
+    const finalEdges = emit(DIM_CHANNEL);
+    expect(finalEdges).toHaveLength(3);
+    expect(useCanvasStore.getState().nodes).toHaveLength(4);
+    const factId = useCanvasStore.getState().nodes.find(
+      (n) => (n.data as Record<string, unknown>).qualifiedName === FACT,
+    )!.id;
+    expect(finalEdges.every((e) => e.source === factId)).toBe(true);
+    expect(new Set(finalEdges.map((e) => e.id)).size).toBe(3);
+  });
+
+  it("L1：strict upsert 只给 tableName 且同名跨 schema 多节点 → 放弃匹配走新建，不覆写既有节点", () => {
+    expect(findSourceTableNodeIds(
+      [
+        { id: "x1", data: { type: "sourceTable", tableName: "orders", qualifiedName: "ds1.s.orders", schema: "s" } },
+        { id: "x2", data: { type: "sourceTable", tableName: "orders", qualifiedName: "ds2.s.orders", schema: "s2" } },
+      ],
+      { tableName: "orders" },
+      { strict: true },
+    )).toEqual([]);
+
+    createTable("ds1.s.orders", "orders", { title: "orders", schema: "s" });
+    createTable("ds2.s.orders", "orders", { title: "orders", schema: "s2" });
+    const before = useCanvasStore.getState().nodes.map((n) => (n.data as Record<string, unknown>).qualifiedName);
+    useCanvasStore.getState().createGovioNode(sourceTableEvent({
+      title: "orders",
+      tableName: "orders",
+      qualifiedName: undefined,
+      schema: undefined,
+      fields: [{ name: "new_col", type: "TEXT", nullable: true }],
+    }));
+    const nodes = useCanvasStore.getState().nodes;
+    expect(nodes).toHaveLength(3);
+    // 既有两个节点字段未被覆写
+    for (const n of nodes.slice(0, 2)) {
+      const fields = (n.data as Record<string, unknown>).fields as Array<{ name: string }>;
+      expect(fields[0].name).toBe("order_id");
+    }
+    expect(nodes.map((n) => (n.data as Record<string, unknown>).qualifiedName).slice(0, 2)).toEqual(before);
+  });
+
+  it("I1：degraded 刷新保留既有 graph 关系与语义边，仅叠加 error 留痕；随后 ok 空结果才清空", () => {
+    createTable(FACT, "fact_sales", { tableRelations: relationsFromStar(), tableRelationsSource: "graph" });
+    for (const [qualified, table] of [
+      [DIM_PRODUCT, "dim_product"],
+      [DIM_COUNTRY, "dim_country"],
+      [DIM_CHANNEL, "dim_channel"],
+    ] as const) {
+      createTable(qualified, table);
+    }
+    expect(useCanvasStore.getState().edges).toHaveLength(3);
+
+    // 图谱瞬时失败（degraded，无 relations）：保留旧 graph 关系，仅记 error
+    useCanvasStore.getState().createGovioNode({
+      type: "govio_node_create",
+      nodeType: "sourceTableRelations",
+      title: FACT,
+      qualifiedName: FACT,
+      tableRelationsError: "ETIMEDOUT",
+    });
+    let state = useCanvasStore.getState();
+    const fact = state.nodes.find((n) => (n.data as Record<string, unknown>).qualifiedName === FACT)!;
+    const factData = fact.data as Record<string, unknown>;
+    expect(factData.tableRelations).toHaveLength(3);
+    expect(factData.tableRelationsSource).toBe("graph");
+    expect(factData.tableRelationsError).toBe("ETIMEDOUT");
+    expect(state.edges).toHaveLength(3);
+
+    // 图谱恢复正常且确实无关系（ok）：清空关系与边，error 清除
+    useCanvasStore.getState().createGovioNode({
+      type: "govio_node_create",
+      nodeType: "sourceTableRelations",
+      title: FACT,
+      qualifiedName: FACT,
+    });
+    state = useCanvasStore.getState();
+    const factAfter = state.nodes.find((n) => (n.data as Record<string, unknown>).qualifiedName === FACT)!;
+    expect(relationKeys(factAfter.data)).toEqual([]);
+    expect(state.edges).toHaveLength(0);
+  });
+});

@@ -66,3 +66,20 @@ agent 因此翻了 7 次源码确认「没有刷新路径」，最后只能让�
   会同时刷新多个节点（与建边变体匹配同源的已知局限，记入遗留）。
 - 遗留：多段（>3 段）qualifiedName / 大小写敏感数据源的变体匹配风险；节点历史 `lineage.unresolved`
   不因表间关系刷新重算（表间边不参与 lineage-index）。
+
+## 评审处置（PR #80，2026-12-26）
+
+评审 1 中（M1）+ 1 低（L1）+ 2 信息，全部采纳：
+
+- **M1（部分刷新误删无关边，已修）**：`planTableSemanticEdgeSync` 的 `existingByPair` 只收「至少一端在
+  touched 里」的边（`if (!touchedSet.has(e.source) && !touchedSet.has(e.target)) continue;`）。修复前：
+  刷新单一表会删除全画布其它表间语义边，工具一次刷 4 表逐事件处理时会只剩最后一张表的边（已实测复现）。
+  修复后增补 2 例：刷新子集不动无关边、多表逐事件连续刷新 3 边稳定。
+- **L1（strict upsert 模糊多命中，已修）**：`findSourceTableNodeIds` strict 模式下 byName 命中 >1 且
+  节点间 schema 不一致（含一方缺失）时返回 `[]`（放弃匹配走新建，不误合并同名跨库）；schema 全一致（历史重复）
+  才全量命中做纠正。增补 1 例：只给 tableName + 同名跨 schema → 不覆写既有节点。
+- **I1（degraded 瞬时失败丢好关系，已改保守保留）**：`applyTableRelationKeys` 中，事件带
+  `tableRelationsError` 且无任何关系（刷新工具不传 fields）时，若旧节点有 `tableRelationsSource === 'graph'`
+  的非空关系，则保留旧关系与来源、仅叠加 error 留痕（语义边因此保留）；图谱恢复正常 `ok` 且无关系时才清空。
+  增补 1 例：degraded 保留 + 随后 ok 空结果清空。
+- **I2（事件粒度/幂等）**：M1 修复后逐事件全量重算计划幂等且无瞬时删边抖动，无需改。

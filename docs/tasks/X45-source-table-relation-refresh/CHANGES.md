@@ -15,3 +15,13 @@
 | `.pi/APPEND_SYSTEM.md` | 「画布展示」补 sourceTable 表关系刷新纪律（relations none/degraded 后导入关系 → 用刷新工具，不重复建节点） |
 | `docs/task-plan.json` | X45 置 in_progress + history（立项/开启）；同步 verificationBaseline（integration 41·593→42·602，updatedAt 刷新） |
 | `docs/tasks/X45-source-table-relation-refresh/{design.md,CHANGES.md,verification.md}` | 三件套落盘 |
+
+## 评审处置（PR #80 review）
+
+| 项 | 文件 | 变更摘要 |
+|---|---|---|
+| M1 | `src/utils/table-relations.ts` | `planTableSemanticEdgeSync` 的 `existingByPair` 只收「至少一端在 touched 里」的边（不再误删无关表间边，多表逐事件刷新不再只剩最后一张表的边） |
+| L1 | `src/utils/table-relations.ts` | strict 匹配 byName 命中 >1 且节点间 schema 不一致（含一方缺失）→ 返回 `[]` 放弃匹配走新建 |
+| I1 | `src/store/canvas-store.ts` | `applyTableRelationKeys`：degraded 且无关系时，若旧节点有 graph 来源非空关系则保留旧关系 + 仅叠加 error；ok 空结果才清空 |
+| 测试 | `tests/integration/table-relation-refresh.test.ts` | +4 例：M1 子集刷新保边 / M1 多表连续刷新 3 边稳定 / L1 strict 跨 schema 多命中走新建 / I1 degraded 保留 + ok 清空 |
+| 文档 | `docs/tasks/.../design.md`、`docs/specs/05-store.md` | 补评审处置记录与 store 流程口径；verificationBaseline integration 42·602 → 42·606 |
