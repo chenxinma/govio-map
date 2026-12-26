@@ -100,7 +100,7 @@ Electron main 进程调用 `startBackend(5174)`，前端通过 `window.location.
 
 | 导出 | 类型 | 说明 |
 |------|------|------|
-| GovioNodeType | type | "sqlQuery" / "dataFrame" / "report" / "sourceTable" |
+| GovioNodeType | type | "sqlQuery" / "dataFrame" / "report" / "sourceTable" / "chart" / "sourceTableRelations"（X45 增量刷新事件） |
 | GovioNodeCreateEvent | interface | 节点创建事件（含所有节点类型的可选字段） |
 | setCurrentReferencedNodes | fn | 设置当前引用节点（线程级） |
 | clearCurrentReferencedNodes | fn | 清空引用 |
@@ -113,7 +113,7 @@ Electron main 进程调用 `startBackend(5174)`，前端通过 `window.location.
 
 | 字段 | 适用类型 | 说明 |
 |------|---------|------|
-| nodeType | 全部 | 节点类型（含 chart） |
+| nodeType | 全部 | 节点类型（含 chart 与 X45 的 sourceTableRelations） |
 | title | 全部 | 标题 |
 | sql | sqlQuery | SQL 语句 |
 | outputColumns | sqlQuery | 输出列 |
@@ -135,6 +135,7 @@ Electron main 进程调用 `startBackend(5174)`，前端通过 `window.location.
 | tableRelations | sourceTable | 表间语义关系（X10）：`Array<{targetTable, relationshipType, description?, sourceColumns?, targetColumns?, targetQualifiedName?}>`，由 `server/table-relations.ts` 解析（图谱 RELATES_TO 主路径 / 字段级 references 降级），前端据此建表间语义血缘边，并在节点内小节 / 边 label / 导出报告三处展示关系详情（X13，展示口径唯一来源 `src/utils/table-relations-ui.ts`；**X15 起三处只展示字段关联（列映射），不再展示 `relationshipType`，但服务端仍照原样解析并下发该字段供留痕**）；拿不到不写键。**X17 档 A**：图谱路径的关系由取数层 `withGraphQualifiedNames` 补 `targetQualifiedName`（= `b.full_table_name AS target` 原值，行没给 target 列不建键），字段级降级路径不建键；前端匹配第①级用它与节点 `qualifiedName` 做全等优先（大小写归一，命中即止），未命中退回变体兜底——旧事件/旧 sidecar 无该键时行为与 X10 完全一致 |
 | tableRelationsSource | sourceTable | 关系来源留痕（X10）：`graph` / `fields`，仅在 tableRelations 非空时写键 |
 | tableRelationsError | sourceTable | 图谱查询降级原因（X10）：仅 status=degraded 时写键，随 canvas sidecar 持久化以供审计 |
+| tableRelations/source/error（增量） | sourceTableRelations | X45：仅带表标识（qualifiedName/tableName/schema 至少一个）+ 关系三键，**不建节点**，只刷新既有 sourceTable 节点的关系并重算表间语义边 |
 | referencedNodes | 全部 | 引用节点（自动附加） |
 
 ## govio-canvas.ts - Agent 扩展
@@ -158,6 +159,18 @@ Electron main 进程调用 `startBackend(5174)`，前端通过 `window.location.
 **X17 档 A 不改查询**：`buildRelatesToCypher` 早已 `RETURN b.full_table_name AS target`，本增量只是把该原值
 经 `withGraphQualifiedNames` 落成关系上的可选键 `targetQualifiedName`（零新增图谱查询）；落键发生在
 `resolveTableRelations` 而非 `relationsFromGraphRows` 本体，后者输出形状保持不变（既有 27 例不修改即通过）。
+
+### 注册工具: govio_refresh_source_table_relations（X45）
+
+刷新既有 sourceTable 节点的表间关系（**不新建节点**），用于「先建节点、后导关系」场景：
+
+| 参数 | 类型 | 必填 | 说明 |
+|------|------|------|------|
+| tables | Array<{qualifiedName?, tableName?, schema?}> | 是（minItems 1） | 表标识列表，每项至少给 `qualifiedName` 或 `tableName`；取值必须来自画布既有节点，不猜测 |
+
+执行后逐表 `resolveTableRelations({qualifiedName, tableName, schema, runQuery})`（不传 fields，只用图谱 RELATES_TO；
+失败/超时如实 degraded）并 `pushGovioNode({nodeType: "sourceTableRelations", ...})`；工具回执逐表
+`Refreshed source table relations: <label>: relations N (graph) | none (degraded: ...) | none`。
 
 ### 注册工具: govio_show_chart
 

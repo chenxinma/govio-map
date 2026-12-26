@@ -258,3 +258,168 @@ export function tableSemanticEdgeCandidates(
 
   return out;
 }
+
+/**
+ * X45：按表标识定位画布上已有 sourceTable 节点的入参形状。
+ * 三键均可选（至少给一个），取值必须来自节点/工具参数原值（不猜测）。
+ */
+export interface SourceTableRefLike {
+  qualifiedName?: string | null;
+  tableName?: string | null;
+  schema?: string | null;
+}
+
+/**
+ * X45：按表标识找到画布上已有 sourceTable 节点的 id 列表（找不到返回空数组）。
+ *
+ * 匹配层级（禁止猜测）：
+ * 1. `qualifiedName` 归一全等优先（与 X17 档 A 第①级同口径，大小写归一）；
+ * 2. `tableName` 归一全等 + schema 兼容（双方都有 schema 时必须相等）；
+ * 3. `strict:false`（关系刷新事件用）才退回 `sourceTableMatchKeys` 变体交集（与建边同一口径）；
+ *    `strict:true`（`govio_create_source_table` upsert 用）不做变体兜底——"qualifiedName 给了却对不上，
+ *    仅兜底「缺 qualifiedName 的旧节点」的 tableName 全等，避免同名跨库误合并。
+ */
+export function findSourceTableNodeIds(
+  nodes: TableNodeLike[],
+  ref: SourceTableRefLike,
+  opts: { strict?: boolean } = {},
+): string[] {
+  const strict = opts.strict === true;
+  const tables = (nodes ?? []).filter((n) => {
+    const d = dataOf(n);
+    return d?.type === 'sourceTable';
+  });
+  const q = str(ref.qualifiedName);
+  const qKey = q ? normalizeTableKey(q) : undefined;
+  if (qKey) {
+    const exact = tables.filter((n) => sourceTableQualifiedNameKey(n) === qKey);
+    if (exact.length > 0) return exact.map((n) => n.id);
+  }
+  const tName = str(ref.tableName);
+  const schema = str(ref.schema);
+  // qualifiedName 可解析出末段表名 / 次末段 schema（仅解析给定标识，不猜测表是否存在）——
+  // 用于兜底缺 tableName / schema 的旧节点
+  const qParts = q ? q.split('.').filter((p) => p.length > 0) : [];
+  const effectiveTableName = tName ?? (qParts.length > 0 ? qParts[qParts.length - 1] : undefined);
+  const effectiveSchema = schema ?? (qParts.length >= 2 ? qParts[qParts.length - 2] : undefined);
+  if (effectiveTableName) {
+    const tKey = normalizeTableKey(effectiveTableName);
+    const byName = tables.filter((n) => {
+      const d = dataOf(n)!;
+      const name = str(d.tableName);
+      if (!name || normalizeTableKey(name) !== tKey) return false;
+      // strict 且给了 qualifiedName：只兜底缺 qualifiedName 的旧节点（有则说明全等没命中，不合并）
+      if (strict && qKey && sourceTableQualifiedNameKey(n) !== undefined) return false;
+      const nodeSchema = str(d.schema);
+      if (effectiveSchema && nodeSchema && normalizeTableKey(effectiveSchema) !== normalizeTableKey(nodeSchema)) return false;
+      return true;
+    });
+    if (byName.length > 0) {
+      // 评审 L1（strict 模糊多命中）：strict 且命中多个节点时，若 schema 不一致（含一方缺失）→ 放弃匹配，
+      // 宁可走新建也不误合并同名跨库节点；schema 全一致（历史重复节点）才允许全部命中做纠正。
+      if (strict && byName.length > 1) {
+        const schemas = new Set(byName.map((n) => normalizeTableKey(str(dataOf(n)?.schema) ?? '')));
+        if (schemas.size > 1) return [];
+      }
+      return byName.map((n) => n.id);
+    }
+  }
+  if (strict) return [];
+  const refKeys = new Set<string>();
+  for (const name of [q, effectiveSchema && effectiveTableName ? `${effectiveSchema}.${effectiveTableName}` : undefined, effectiveTableName]) {
+    for (const v of tableKeyVariants(name)) refKeys.add(v);
+  }
+  if (refKeys.size === 0) return [];
+  return tables
+    .filter((n) => {
+      const keys = sourceTableMatchKeys(n);
+      for (const k of refKeys) if (keys.has(k)) return true;
+      return false;
+    })
+    .map((n) => n.id);
+}
+
+/** 表间语义边同步结果的一条：命中既有同向边时带 `existingEdgeId`（更新而非新建） */
+export interface TableSemanticEdgeSyncEntry extends TableSemanticEdgeCandidate {
+  existingEdgeId?: string;
+}
+
+/** 表间语义边同步计划：要 upsert 的候选 + 要删除的既有边 id */
+export interface TableSemanticEdgeSyncPlan {
+  upsert: TableSemanticEdgeSyncEntry[];
+  removeEdgeIds: string[];
+}
+
+/**
+ * X45：已上画布 sourceTable 节点刷新关系后的表间语义边同步计划（纯函数）。
+ *
+ * 对每个 touched 节点以 `tableSemanticEdgeCandidates(otherNodes, node, [])`（blocked 置空）算出
+ * **期望**的节点对与关系（双向、第①/②级匹配规则全部复用），再与现有「两端口均为 sourceTable 的
+ * `lineageKind:'semantic'` 边」对比：
+ * - 期望对 + 同方向既有边 → upsert 带 existingEdgeId（更新 data.tableRelations/label，边 id 不变）；
+ * - 期望对 + 无既有边或方向相反 → 旧边（如有）进 removeEdgeIds，候选无 existingEdgeId（按新方向新建）；
+ * - 既有边对应的节点对不再被期望（关系被删）→ 进 removeEdgeIds（边随关系收敛）。
+ *
+ * 只处理两端口均为 sourceTable 的语义边：数据血缘边、sqlQuery 口径沿袭边、其它节点对一律不动。
+ */
+export function planTableSemanticEdgeSync(
+  nodes: TableNodeLike[],
+  edges: TableEdgeLike[],
+  touchedNodeIds: string[],
+): TableSemanticEdgeSyncPlan {
+  const allNodes = nodes ?? [];
+  const nodeById = new Map(allNodes.map((n) => [n.id, n]));
+  const touched = (touchedNodeIds ?? []).filter((id) => nodeById.has(id));
+  if (touched.length === 0) return { upsert: [], removeEdgeIds: [] };
+  const touchedSet = new Set(touched);
+
+  const isSourceTable = (n: TableNodeLike | undefined): boolean => {
+    const d = dataOf(n ?? ({} as TableNodeLike));
+    return d?.type === 'sourceTable';
+  };
+
+  // 现有语义边（两端口均为 sourceTable）按节点对索引。
+  // 评审 M1：只收「至少一端在 touched 里」的边——否则刷新子集时，与 touched 无关的既有边
+  // 会因不在 desired 里而被误删（多表逐事件刷新时甚至只剩最后一张表的边）。
+  const existingByPair = new Map<string, TableEdgeLike>();
+  for (const e of edges ?? []) {
+    if (lineageKindOf(e) !== 'semantic') continue;
+    if (!isSourceTable(nodeById.get(e.source)) || !isSourceTable(nodeById.get(e.target))) continue;
+    if (!touchedSet.has(e.source) && !touchedSet.has(e.target)) continue;
+    existingByPair.set(pairKey(e.source, e.target), e);
+  }
+
+  // 期望候选：touched 每个节点与其余节点（含其它 touched 节点）双向匹配
+  const desired = new Map<string, TableSemanticEdgeCandidate>();
+  for (const id of touched) {
+    const node = nodeById.get(id)!;
+    const others = allNodes.filter((n) => n.id !== id);
+    for (const cand of tableSemanticEdgeCandidates(others, node, [])) {
+      const key = pairKey(cand.sourceId, cand.targetId);
+      if (desired.has(key)) continue;
+      desired.set(key, cand);
+    }
+  }
+
+  const upsert: TableSemanticEdgeSyncEntry[] = [];
+  const removeEdgeIds: string[] = [];
+  const consumed = new Set<string>();
+
+  for (const [key, cand] of desired) {
+    const existing = existingByPair.get(key);
+    consumed.add(key);
+    if (existing && existing.id && existing.source === cand.sourceId && existing.target === cand.targetId) {
+      upsert.push({ ...cand, existingEdgeId: existing.id });
+      continue;
+    }
+    if (existing?.id) removeEdgeIds.push(existing.id);
+    upsert.push(cand);
+  }
+
+  for (const [key, existing] of existingByPair) {
+    if (consumed.has(key)) continue;
+    if (existing.id) removeEdgeIds.push(existing.id);
+  }
+
+  return { upsert, removeEdgeIds };
+}

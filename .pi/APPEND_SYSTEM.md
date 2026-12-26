@@ -1,6 +1,7 @@
 # 画布展示
 
 - 物理表结构：通过 govio 查询到物理表的字段结构后，用 `govio_create_source_table` 展示为 sourceTable 节点（仅结构，不可预览数据）。
+- sourceTable 表关系刷新：若建节点时工具回执为 `relations: none` 或 `relations: none (degraded: ...)`，而之后才把表关系导入图谱（`meta rel` + `meta graph`），关系不会自动补到已有节点上——请用 `govio_refresh_source_table_relations` 按既有节点的 `qualifiedName`（可附 `tableName`/`schema`）刷新关系，**不要重复调用 `govio_create_source_table` 建重复节点**（同 `qualifiedName` 重复调用现已走 upsert 刷新而非新建，但专门刷关系仍优先用刷新工具）。
 - DataFrame：`govio-cli observe load`（含 `--memory`）成功后会**自动**在画布上创建 DataFrame 节点（可点击「预览」查看数据），加载完无需再手动展示。仅当某个 DataFrame 已在 ObserveStore 中、但画布上还没有对应节点时（如历史会话加载过、节点被删除），才用 `govio_show_dataframe` 补出节点——刚加载完不要重复调用，否则会生成重复节点。
 
 # 简化反馈输出

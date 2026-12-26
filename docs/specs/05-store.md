@@ -47,6 +47,20 @@
 核心节点创建方法，处理所有 5 种节点类型（含 chart）。
 
 流程：
+0. X45 增量入口（在分配 nodeId 之前拦下，不新建节点、不定位）：
+   - `nodeType === "sourceTableRelations"`：按 `qualifiedName` 归一全等优先 / `tableName`（+schema）定位既有
+     sourceTable 节点（未命中才退回变体兜底，见 `src/utils/table-relations.ts` 的 `findSourceTableNodeIds`），
+     重建关系三键（`tableRelations` / `tableRelationsSource` / `tableRelationsError`，先清后按事件重设；
+     **X45 评审 I1 保守保留**：事件带 `tableRelationsError` 且无任何关系时，若旧节点仅 `graph` 来源的非空关系
+     则保留旧关系与来源、仅叠加 error 留痕，避免瞬时降级清掉好关系），
+     再用 `planTableSemanticEdgeSync` 重算 touched 节点的表间语义边（新增/更新/移除；
+     **只动「至少一端为 touched」的边**，不删与本次刷新无关的表间边）；
+     找不到任何匹配节点时 `console.warn` 后忽略（**不建节点**）
+   - `nodeType === "sourceTable"` 且严格匹配到既有节点（`qualifiedName` 归一全等优先；仅兜底缺 qualifiedName
+     的旧节点 tableName 全等；**不做变体兜底**避免同名跨库误合并；同名多命中且节点间 schema 不一致时返回空
+     放弃匹配走新建）：**upsert**——节点 id / position / lineage
+     不动，`fields` 非空才覆盖，标注标量仅事件提供时覆盖，关系三键按事件重设（`tableRelationsError` 随之自动
+     清除或更新），并重算该节点的表间语义边（不重复建边）
 1. 生成 ID: `nextId('gov')` (如 gov-1, gov-2)
 2. 根据 `event.nodeType` 创建对应 Node 对象
 3. DataFrame 去重：按 dfName 检查画布是否已有同名节点，已有时仅补建连线
@@ -161,7 +175,13 @@ addReference 提取的 data：
 
 **不重算边**（X10 明确取舍）：表间语义边在节点落地时一次性建出并随快照持久化，恢复时原样
 使用——既避免重复建边，也尊重用户手动删边的结果（删掉的表间边不会在恢复时复活）。代价：
-本功能上线前的历史会话（节点无 `tableRelations`）恢复后仍无表间边，需重新落地表节点才补齐。
+本功能上线前的历史会话（节点无 `tableRelations`）恢复后仍无表间边；但 X45 起可用
+`govio_refresh_source_table_relations` 工具（或对同 `qualifiedName` 重调 `govio_create_source_table`
+走 upsert）在运行时显式刷新补齐，不需重新拖入表节点。
+
+**X45 边同步补充**：刷新/upsert 的边重算只作用于 touched 节点（不扫全画布，避免复活用户删掉的边）；
+关系被删除后对应表间语义边会被移除（仅限两端口均为 sourceTable 且 `lineageKind:'semantic'` 的边，
+数据血缘边 / sqlQuery 语义边 / 其它节点对不动）。
 
 ## ID 生成 (mock-ai.ts)
 
