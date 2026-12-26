@@ -322,7 +322,7 @@ ChartNode 使用 ChartErrorBoundary 包裹，渲染失败时显示 "图表配置
 
 | 节点类型 | 创建方式 |
 |---------|----------|
-| SourceTable | 1. 从 Sidebar 拖拽 2. AI 调用 `govio_create_source_table` 工具 |
+| SourceTable | 1. 从 Sidebar 拖拽 2. AI 调用 `govio_create_source_table` 工具（同 `qualifiedName` 重调为 upsert 刷新） 3. AI 调用 `govio_refresh_source_table_relations` 仅刷新既有节点关系（X45） |
 | SQLQuery | 1. AI 回复中提取 SQL 代码块 2. 工具栏手动创建 |
 | DataFrame | 1. AI 执行 `govio-cli observe load` 后自动创建 2. AI 调用 `govio_show_dataframe` 工具 |
 | Report | AI 执行 `govio-cli observe compare/explore` 后自动创建 |

@@ -17,7 +17,11 @@ import {
   type LineageRef,
 } from '../utils/lineage-index';
 import { apiBaseFrom } from '../utils/share-link';
-import { tableSemanticEdgeCandidates } from '../utils/table-relations';
+import {
+  findSourceTableNodeIds,
+  planTableSemanticEdgeSync,
+  tableSemanticEdgeCandidates,
+} from '../utils/table-relations';
 import { relationEdgeLabel } from '../utils/table-relations-ui';
 import { MOCK_TABLES } from '../data/mock-tables';
 import { nextId, syncCountersFromNodes } from '../services/mock-ai';
@@ -97,6 +101,66 @@ function refreshLineageState(nodes: Node[], edges: Edge[], nodeId: string): { no
     .filter((candidate) => !covered.has(pairKey(candidate.sourceId, candidate.targetId)))
     .map((candidate) => inferredFlowEdge(candidate));
   return { nodes: nextNodes, edges: additions.length > 0 ? [...kept, ...additions] : kept };
+}
+
+/** X45：sourceTable 关系三键重建（先清后按事件写；无关系/无降级时不残留旧键） */
+function applyTableRelationKeys(
+  base: Record<string, unknown>,
+  event: Pick<CanvasEvent, "tableRelations" | "tableRelationsSource" | "tableRelationsError">,
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...base };
+  delete next.tableRelations;
+  delete next.tableRelationsSource;
+  delete next.tableRelationsError;
+  if (event.tableRelations && event.tableRelations.length > 0) next.tableRelations = event.tableRelations;
+  if (event.tableRelationsSource) next.tableRelationsSource = event.tableRelationsSource;
+  if (event.tableRelationsError) next.tableRelationsError = event.tableRelationsError;
+  return next;
+}
+
+/**
+ * X45：按 `planTableSemanticEdgeSync` 应用表间语义边的新建/更新/删除。
+ * 样式、id 规则、label 来源与 X10/X13 建边口径完全一致（lineageEdge 工厂 + relationEdgeLabel）。
+ */
+function applyTableSemanticEdgeSync(
+  nodes: Node[],
+  edges: Edge[],
+  touchedNodeIds: string[],
+): { nodes: Node[]; edges: Edge[] } {
+  const plan = planTableSemanticEdgeSync(nodes, edges, touchedNodeIds);
+  if (plan.upsert.length === 0 && plan.removeEdgeIds.length === 0) return { nodes, edges };
+  const removeIds = new Set(plan.removeEdgeIds);
+  let nextEdges = removeIds.size > 0 ? edges.filter((edge) => !removeIds.has(edge.id)) : edges;
+  for (const candidate of plan.upsert) {
+    const relations = candidate.relations;
+    const label = relations && relations.length > 0 ? relationEdgeLabel(relations) : '';
+    if (candidate.existingEdgeId) {
+      nextEdges = nextEdges.map((edge) => {
+        if (edge.id !== candidate.existingEdgeId) return edge;
+        const prevData = (edge.data ?? {}) as Record<string, unknown>;
+        const nextData: Record<string, unknown> = { ...prevData, lineageKind: 'semantic' };
+        if (relations && relations.length > 0) nextData.tableRelations = relations;
+        else delete nextData.tableRelations;
+        const nextEdge: Edge = { ...edge, data: nextData };
+        delete (nextEdge as { label?: string }).label;
+        if (label) nextEdge.label = label;
+        return nextEdge;
+      });
+      continue;
+    }
+    const edge = lineageEdge('semantic', {
+      id: `e-${candidate.sourceId}-${candidate.targetId}-sem`,
+      source: candidate.sourceId,
+      target: candidate.targetId,
+    });
+    nextEdges = [
+      ...nextEdges,
+      relations && relations.length > 0
+        ? { ...edge, data: { ...edge.data, tableRelations: relations }, ...(label ? { label } : {}) }
+        : edge,
+    ];
+  }
+  return { nodes, edges: nextEdges };
 }
 
 /**
@@ -294,6 +358,62 @@ export const useCanvasStore = create<CanvasStore>()(
 
   createGovioNode: (event) => {
     const { nodes, edges } = get();
+    // X45：关系刷新事件只更新既有 sourceTable 节点（不建节点、不定位、不改 id）
+    if (event.nodeType === "sourceTableRelations") {
+      const targetIds = findSourceTableNodeIds(nodes, {
+        qualifiedName: event.qualifiedName,
+        tableName: event.tableName,
+        schema: event.schema,
+      });
+      if (targetIds.length === 0) {
+        console.warn(
+          `[canvas] sourceTableRelations 未匹配到既有 sourceTable 节点: ${event.qualifiedName ?? event.tableName ?? event.title}`,
+        );
+        return;
+      }
+      const targetSet = new Set(targetIds);
+      const updatedNodes = nodes.map((n) =>
+        targetSet.has(n.id)
+          ? {
+              ...n,
+              data: applyTableRelationKeys(n.data as unknown as Record<string, unknown>, event) as unknown as Node["data"],
+            }
+          : n,
+      );
+      const synced = applyTableSemanticEdgeSync(updatedNodes, edges, targetIds);
+      set({ nodes: synced.nodes, edges: synced.edges });
+      return;
+    }
+    // X45：sourceTable 重复创建按 qualifiedName/tableName 严格 upsert（同表不重复建节点；
+    // 关系由 degraded/none 刷新为最新图谱结果，并重算表间语义边）
+    if (event.nodeType === "sourceTable") {
+      const existingIds = findSourceTableNodeIds(
+        nodes,
+        { qualifiedName: event.qualifiedName, tableName: event.tableName, schema: event.schema },
+        { strict: true },
+      );
+      if (existingIds.length > 0) {
+        const existingSet = new Set(existingIds);
+        const updatedNodes = nodes.map((n) => {
+          if (!existingSet.has(n.id)) return n;
+          const prev = n.data as unknown as Record<string, unknown>;
+          const merged: Record<string, unknown> = { ...prev };
+          if (Array.isArray(event.fields) && event.fields.length > 0) merged.fields = event.fields;
+          if (typeof event.title === "string" && event.title.trim()) merged.title = event.title;
+          for (const key of ["database", "datasource", "datasourceType", "schema", "qualifiedName", "tableName"] as const) {
+            const value = (event as unknown as Record<string, unknown>)[key];
+            if (typeof value === "string" && value.trim()) merged[key] = value;
+          }
+          return {
+            ...n,
+            data: applyTableRelationKeys(merged, event) as unknown as Node["data"],
+          };
+        });
+        const synced = applyTableSemanticEdgeSync(updatedNodes, edges, existingIds);
+        set({ nodes: synced.nodes, edges: synced.edges });
+        return;
+      }
+    }
     const nodeId = nextId("gov");
     const now = new Date().toISOString();
     let newNode: Node;

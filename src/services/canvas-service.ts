@@ -3,7 +3,8 @@ import { wsBaseFrom } from '../utils/share-link';
 
 export interface CanvasEvent {
   type: "govio_node_create";
-  nodeType: "sqlQuery" | "dataFrame" | "report" | "sourceTable" | "chart";
+  /** X45：`sourceTableRelations` 为刷新既有 sourceTable 节点关系的增量事件（不新建节点） */
+  nodeType: "sqlQuery" | "dataFrame" | "report" | "sourceTable" | "chart" | "sourceTableRelations";
   title: string;
   sql?: string;
   outputColumns?: string[];

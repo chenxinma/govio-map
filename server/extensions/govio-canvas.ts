@@ -750,6 +750,69 @@ export default function govioCanvasExtension(
   });
 
   pi.registerTool({
+    name: "govio_refresh_source_table_relations",
+    label: "Govio Refresh Table Relations",
+    description:
+      "Re-resolve table relations (graph RELATES_TO) for sourceTable nodes already on the canvas and push relation updates WITHOUT creating new nodes. " +
+      "Use this after loading table relationships into the knowledge graph (e.g. govio-cli meta rel + meta graph) when the sourceTable nodes were created earlier with relations: none / degraded, so their semantic edges can be drawn now. " +
+      "Table references must come from the existing canvas nodes (qualifiedName / tableName / schema), NEVER guessed. Returns per-table relations N (graph) / none (degraded: ...) / none.",
+    parameters: Type.Object({
+      tables: Type.Array(
+        Type.Object({
+          qualifiedName: Type.Optional(Type.String({ description: "全限定表名（优先，与画布 sourceTable 节点 qualifiedName 全等匹配，如 chocolate.chocolate.fact_sales）" })),
+          tableName: Type.Optional(Type.String({ description: "表名（与画布 sourceTable 节点 tableName 匹配；缺 qualifiedName 时至少给出它）" })),
+          schema: Type.Optional(Type.String({ description: "schema 名（可选，用于区分同名表）" })),
+        }),
+        { description: "需要刷新关系的表列表（每项至少给 qualifiedName 或 tableName；取值不得猜测）", minItems: 1 },
+      ),
+    }),
+    execute: async (_toolCallId, params) => {
+      const notes: string[] = [];
+      for (const table of params.tables ?? []) {
+        const qualifiedName = typeof table.qualifiedName === "string" && table.qualifiedName.trim() ? table.qualifiedName.trim() : undefined;
+        const tableName = typeof table.tableName === "string" && table.tableName.trim() ? table.tableName.trim() : undefined;
+        const schema = typeof table.schema === "string" && table.schema.trim() ? table.schema.trim() : undefined;
+        const label = qualifiedName ?? tableName;
+        if (!label) {
+          notes.push("skipped (missing qualifiedName/tableName)");
+          continue;
+        }
+        // 不传 fields：刷新场景只用图谱 RELATES_TO，图谱拿不到就如实 none/degraded（不编造字段级降级）
+        const relations = await resolveTableRelations({
+          ...(tableName ? { tableName } : {}),
+          ...(qualifiedName ? { qualifiedName } : {}),
+          ...(schema ? { schema } : {}),
+          ...(deps.runGraphQuery ? { runQuery: deps.runGraphQuery } : {}),
+        });
+        if (relations.status === "degraded") {
+          console.warn(`[govio-canvas] table relations degraded for ${label}: ${relations.error ?? "unknown"}`);
+        }
+        pushGovioNode({
+          nodeType: "sourceTableRelations",
+          title: label,
+          ...(tableName ? { tableName } : {}),
+          ...(schema ? { schema } : {}),
+          ...(qualifiedName ? { qualifiedName } : {}),
+          ...(relations.relations.length > 0 ? { tableRelations: relations.relations } : {}),
+          ...(relations.source ? { tableRelationsSource: relations.source } : {}),
+          ...(relations.error !== undefined ? { tableRelationsError: relations.error } : {}),
+        });
+        notes.push(
+          relations.relations.length > 0
+            ? `${label}: relations ${relations.relations.length} (${relations.source})`
+            : relations.status === "degraded"
+              ? `${label}: relations none (degraded: ${relations.error ?? "unknown"})`
+              : `${label}: relations none`,
+        );
+      }
+      return {
+        content: [{ type: "text", text: `Refreshed source table relations: ${notes.join("; ")}` }],
+        details: {},
+      };
+    },
+  });
+
+  pi.registerTool({
     name: "govio_show_chart",
     label: "Govio Chart",
     description:

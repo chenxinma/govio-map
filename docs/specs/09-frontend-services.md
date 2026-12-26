@@ -27,7 +27,7 @@ interface CanvasService {
 ```typescript
 interface CanvasEvent {
   type: "govio_node_create";
-  nodeType: "sqlQuery" | "dataFrame" | "report" | "sourceTable" | "chart";
+  nodeType: "sqlQuery" | "dataFrame" | "report" | "sourceTable" | "chart" | "sourceTableRelations";
   title: string;
   // sqlQuery 字段
   sql?: string;

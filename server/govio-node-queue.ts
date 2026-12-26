@@ -2,7 +2,8 @@ import { EventEmitter } from "events";
 import type { AnalysisManifest } from "../src/types/manifest.js";
 import type { CaliberCheck, DatasourceType, SemanticRef, TableRelation, TableRelationsSource } from "../src/types/index.js";
 
-export type GovioNodeType = "sqlQuery" | "dataFrame" | "report" | "sourceTable" | "chart";
+/** X45：`sourceTableRelations` 为刷新既有 sourceTable 节点关系的增量事件（不新建节点） */
+export type GovioNodeType = "sqlQuery" | "dataFrame" | "report" | "sourceTable" | "chart" | "sourceTableRelations";
 
 export interface GovioNodeCreateEvent {
   nodeType: GovioNodeType;
