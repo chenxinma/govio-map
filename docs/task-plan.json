@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roadmap": "docs/ROADMAP.md",
-  "updatedAt": "2026-12-26T19:25:00+08:00",
+  "updatedAt": "2026-12-26T21:20:00+08:00",
   "statusFlow": [
     "pending",
     "in_progress",
@@ -1087,6 +1087,38 @@
           "at": "2026-12-26T19:25:00+08:00",
           "by": "main-session",
           "note": "验收通过：PR #79 用户合并（merge c77c88c，2026-12-26T11:20:10Z，MERGEABLE/CLEAN，CI 两次 success：51923839942 1m21s / 51939595239）。合并态 main 独立复跑：rm -rf node_modules && npm ci 干净安装 → build/lint/verify 全绿（EXIT=0），脚本断言逐项与基线一致 92/71/119/160/39/54/9/77/13/58/148/67 = 907、vitest integration 41·593、UI 14·118 零回归；verify 后 git status --porcelain 干净；tsc --version=7.1.2、tsc6 --version=6.0.3；抽查关键实现：canvas-store.ts changeset applyTo、CanvasToolbar fitView padding '15%'、index.css @layer 顺序、preview-table-utils.ts tableFeatures、FloatingPreviewPanel sortFn/useTable、session-import.ts mtime/attrs、verify-cwd-normalize.ts 上游语义断言、package.json 双别名。分支 chore/deps-upgrade 已清理（远端+本地）。I1 真机视觉冒烟为合并后待办（design.md 遗留）。"
+        }
+      ]
+    },
+    {
+      "id": "X45",
+      "title": "画布表关系刷新通道：sourceTable 按 qualifiedName upsert + 关系重算补边（消灭「先建节点后导关系」的失效态）",
+      "status": "pending",
+      "kr": null,
+      "dependsOn": [],
+      "note": "用户指令（2026-12-26）：从会话 .govio/sessions/2026-12-26T12-04-06-889Z_01a2b23c-9e69-71b9-8643-e44d2d78b115.jsonl 复盘「加载 chocolate_relationships.json 为何 20 步」后立项。取证：该轮 20 次 tool call 中 7 次（第 56-68 行）是 agent 逐文件翻 server/extensions/govio-canvas.ts、src/store/canvas-store.ts、server/table-relations.ts 确认「有没有办法刷新已有 sourceTable 的关系」——结论是没有：① govio_create_source_table 只在节点创建那一刻调 resolveTableRelations，4 个节点在 RELATES_TO 进图之前建好，tableRelations 为空且带 tableRelationsError（degraded）；② canvas-store.createGovioNode 只对 dataFrame 按 dfName 去重，sourceTable 重复创建会生成重复节点（agent 因此不敢重调）；③ 表间语义边只在「新 sourceTable 入画布」时由 tableSemanticEdgeCandidates 建一次，无 reconcile/刷新 action。这是 agent 侧真实缺口（先建节点、后导关系是常见顺序），不是一次性失误。govio 侧对应改进（meta rel 严格校验/报告口径/query 报错可读性）已推送至 govio 仓 task-plan round11（Q1/Q2/Q3）。",
+      "scope": [
+        "src/store/canvas-store.ts createGovioNode 的 sourceTable 分支改按 qualifiedName（缺省回退 tableName+schema）upsert：命中既有节点则不新建，覆盖 fields/relations 相关键（含 relations 由空→有、清除 tableRelationsError）并重算语义边；未命中保持原新建路径（含 Dagre 定位）",
+        "新增刷新入口（二选一，设计期定）：(a) 复用 govio_create_source_table 同 qualifiedName 重调即走 upsert 路径刷新关系；(b) 新增 govio_refresh_source_table_relations 工具，按 qualifiedNames 批量重查 RELATES_TO 并推 CanvasEvent 更新既有节点。要求不改「永不 throw、降级不阻断」纪律",
+        "表间语义边重算复用既有 tableSemanticEdgeCandidates + lineageEdge('semantic')，边 id 幂等（e-<src>-<tgt>-sem 已存在则更新 data.tableRelations/label 而非重复建边）；匹配键仍容忍三段式/两段式/裸表名（src/utils/table-relations.ts）",
+        "服务端 resolveTableRelations/事件契约测试：degraded→ok 刷新、同 qualifiedName 重复调用只留 1 个节点、关系删除后边收敛（或明确只增不减并写入 design.md 取舍）",
+        "文档同步：.pi/APPEND_SYSTEM.md 或仓库内工作流说明补一条（govio_create_source_table 返回 relations: none/degraded 后，关系导入完成后应调用刷新入口，勿重复建节点）；docs/specs 相关 canvas 事件/节点契约章节",
+        "验证：新增 server/store 用例 + npm run build/lint/verify 全绿，断言数变化同步 verificationBaseline；代码走 PR 由用户合并"
+      ],
+      "acceptance": [
+        "场景复现：先建 4 个 chocolate sourceTable（图无 RELATES_TO，degraded）→ 导入关系 → 刷新入口一次调用后，既有 4 节点补齐 3 条 fact_sales→dim_* 紫色语义边，节点总数仍为 4（无重复）",
+        "同 qualifiedName 重复调用 govio_create_source_table 为 upsert：节点 id 不变、fields/relations 刷新、tableRelationsError 键在关系恢复后不再残留",
+        "语义边 id 幂等：重复刷新不产生重复边；已有 data.lineageKind=semantic 边被复用而非重建",
+        "刷新/upsert 不清空节点既有数据血缘边与其他节点；既有 tests（canvas-store / table-relations / source-table verify 断言）零回归",
+        "build/lint/verify 全绿；断言数变化同步 verificationBaseline；PR 由用户合并"
+      ],
+      "outputDir": "docs/tasks/X45-source-table-relation-refresh/",
+      "history": [
+        {
+          "status": "pending",
+          "at": "2026-12-26T21:20:00+08:00",
+          "by": "main-session",
+          "note": "2026-12-26 立项：来源为会话 01a2b23c 关系加载 20 步复盘的根因 ④（画布无关系回填通道）。用户指令「向 govio 项目和本项目推送改进任务」。同类 govio 侧改进已入 govio 仓 docs/task-plan.json round11。"
         }
       ]
     }
