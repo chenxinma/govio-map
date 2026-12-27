@@ -14,10 +14,12 @@ const SKILLS_ZIP_NAME = "govio-skills.zip";
  * 通过此常量声明本应用所需的最低 govio-cli 版本：未安装或低于该版本时
  * 统一走 uv 安装/升级到最新版。
  * 升级 govio-map 时如依赖了新的 govio-cli 能力，请同步提升此版本号。
- * 0.9.3：`onboard --test-datasource` CLI 直调（凭据通道退役 python wrapper + stdin，
- * 见 server/onboarding.ts）；同时覆盖 X42 的 0.9.2 诉求（--memory 空 store 守卫修复）。
+ * 0.9.4：round11 Q1–Q4（`meta rel` 严格校验 + 0 关系退 1 不写盘；`import-report` v2 +
+ * `meta graph --only`；非法 Cypher 错误收口为 stderr 单行提示；`meta rel --datasource`）；
+ * 同时覆盖 0.9.3 的 `onboard --test-datasource` CLI 直调（凭据通道退役 python wrapper + stdin，
+ * 见 server/onboarding.ts）与 0.9.2 的 `--memory` 空 store 守卫修复。
  */
-export const MIN_GOVIO_CLI_VERSION = "0.9.3";
+export const MIN_GOVIO_CLI_VERSION = "0.9.4";
 
 export async function runGovioCliVersion(): Promise<string> {
   return new Promise((resolve, reject) => {
