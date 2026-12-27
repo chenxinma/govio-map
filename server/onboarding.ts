@@ -447,7 +447,7 @@ export interface ImportMetadataParams {
  * 失败分类（顺序重要：schema 错误文案也含「不存在」，必须先于 not_found 判）：
  *  - schema：未发现任何表/在元数据源中不存在或为空 → 原样转述 CLI 的「可导入的 schema」清单
  *  - not_found：数据源未配置 → 指引先添加
- *  - version：旧 CLI（<0.9.1）报「仅支持 DuckDB」→ 升级引导（MIN 已抬 0.9.3，此分支是锁旧版环境的兜底）
+ *  - version：旧 CLI（<0.9.1）报「仅支持 DuckDB」→ 升级引导（MIN 已抬 0.9.4，此分支是锁旧版环境的兜底）
  *  - connection：CLI 包装过的连接/账号错误（实测文案「读取元数据失败…请检查网络/账号配置」）
  *  - 连接类兜底：复用 classifyDatasourceError（auth/host/port/timeout/dns）+ CONNECTION_HINTS（裸 sqlalchemy 异常形态）
  *  - exec：其余通用失败
