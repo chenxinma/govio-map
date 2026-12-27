@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roadmap": "docs/ROADMAP.md",
-  "updatedAt": "2026-12-26T21:40:00+08:00",
+  "updatedAt": "2026-12-27T12:24:00+08:00",
   "statusFlow": [
     "pending",
     "in_progress",
@@ -1093,7 +1093,7 @@
     {
       "id": "X45",
       "title": "画布表关系刷新通道：sourceTable 按 qualifiedName upsert + 关系重算补边（消灭「先建节点后导关系」的失效态）",
-      "status": "done",
+      "status": "accepted",
       "kr": null,
       "dependsOn": [],
       "note": "用户指令（2026-12-26）：从会话 .govio/sessions/2026-12-26T12-04-06-889Z_01a2b23c-9e69-71b9-8643-e44d2d78b115.jsonl 复盘「加载 chocolate_relationships.json 为何 20 步」后立项。取证：该轮 20 次 tool call 中 7 次（第 56-68 行）是 agent 逐文件翻 server/extensions/govio-canvas.ts、src/store/canvas-store.ts、server/table-relations.ts 确认「有没有办法刷新已有 sourceTable 的关系」——结论是没有：① govio_create_source_table 只在节点创建那一刻调 resolveTableRelations，4 个节点在 RELATES_TO 进图之前建好，tableRelations 为空且带 tableRelationsError（degraded）；② canvas-store.createGovioNode 只对 dataFrame 按 dfName 去重，sourceTable 重复创建会生成重复节点（agent 因此不敢重调）；③ 表间语义边只在「新 sourceTable 入画布」时由 tableSemanticEdgeCandidates 建一次，无 reconcile/刷新 action。这是 agent 侧真实缺口（先建节点、后导关系是常见顺序），不是一次性失误。govio 侧对应改进（meta rel 严格校验/报告口径/query 报错可读性）已推送至 govio 仓 task-plan round11（Q1/Q2/Q3）。",
@@ -1140,6 +1140,13 @@
           "at": "2026-12-26T21:40:00+08:00",
           "by": "main-session",
           "note": "PR #80 评审处置（M1/L1/I1 全采纳）：M1 planTableSemanticEdgeSync 只收至少一端在 touched 的既有边（修「刷新子集/多表逐事件刷新误删无关表间边」）；L1 strict byName 多命中且 schema 不一致返回空放弃匹配；I1 degraded 无关系时保留既有 graph 关系仅叠加 error（ok 空结果才清）；+4 例测试；integration 42·602 → 42·606。"
+        }
+        ,
+        {
+          "status": "accepted",
+          "at": "2026-12-27T12:24:00+08:00",
+          "by": "main-session",
+          "note": "验收通过：PR #80 用户合并（merge 490732f），合并态 main 独立复跑 build/lint/verify 全绿（EXIT=0）；脚本断言 907 逐项与基线一致、integration 42·606（+1 文件/+13 例：初版 9 例 + 评审处置 4 例）、UI 14·118 不变；verify 后工作区干净；抽查：table-relations.ts planTableSemanticEdgeSync 只收 touched 端点边（M1 修复）、findSourceTableNodeIds strict 跨 schema 多命中返回空（L1）、canvas-store applyTableRelationKeys degraded 保留 graph 关系（I1）、govio_refresh_source_table_relations 工具注册与事件形状、docs/specs 02/05/06/09 与 .pi/APPEND_SYSTEM.md 同步。"
         }
       ]
     }
@@ -1208,7 +1215,8 @@
     "release-v0.8.6": "https://github.com/chenxinma/govio-map/pull/75",
     "x43-onboard-cli-direct": "https://github.com/chenxinma/govio-map/pull/77",
     "release-v0.8.7": "https://github.com/chenxinma/govio-map/pull/78",
-    "x44-deps-upgrade": "https://github.com/chenxinma/govio-map/pull/79"
+    "x44-deps-upgrade": "https://github.com/chenxinma/govio-map/pull/79",
+    "x45-source-table-relation-refresh": "https://github.com/chenxinma/govio-map/pull/80"
   },
   "verificationBaseline": {
     "updatedAt": "2026-12-26T21:40:00+08:00",
