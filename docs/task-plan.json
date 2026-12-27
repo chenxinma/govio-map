@@ -1,7 +1,7 @@
 {
   "version": 1,
   "roadmap": "docs/ROADMAP.md",
-  "updatedAt": "2026-12-27T12:24:00+08:00",
+  "updatedAt": "2026-12-27T12:33:00+08:00",
   "statusFlow": [
     "pending",
     "in_progress",
@@ -1216,7 +1216,8 @@
     "x43-onboard-cli-direct": "https://github.com/chenxinma/govio-map/pull/77",
     "release-v0.8.7": "https://github.com/chenxinma/govio-map/pull/78",
     "x44-deps-upgrade": "https://github.com/chenxinma/govio-map/pull/79",
-    "x45-source-table-relation-refresh": "https://github.com/chenxinma/govio-map/pull/80"
+    "x45-source-table-relation-refresh": "https://github.com/chenxinma/govio-map/pull/80",
+    "release-v0.8.9": "https://github.com/chenxinma/govio-map/pull/81"
   },
   "verificationBaseline": {
     "updatedAt": "2026-12-26T21:40:00+08:00",
