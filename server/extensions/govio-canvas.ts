@@ -116,6 +116,11 @@ function extractTextContent(content: Array<{ type: string; text?: string }>): st
     .join("");
 }
 
+/** pi 工具成功/可读失败回执共用的最小文本结果形状。 */
+function textToolResult(text: string) {
+  return { content: [{ type: "text" as const, text }], details: {} };
+}
+
 function extractNamedArg(cmd: string, flag: string): string | null {
   // Match --flag <value> or -f <value> (single-letter short form)
   const re = new RegExp(`(?:--${flag}|(?<![\\w-])-${flag[0]}\\b)[=\\s]+(\\S+)`);
@@ -721,10 +726,7 @@ export default function govioCanvasExtension(
         : relations.status === "degraded"
           ? `, relations: none (degraded: ${relations.error ?? "unknown"})`
           : ", relations: none";
-      return {
-        content: [{ type: "text", text: `Created source table node: ${params.tableName} (${params.fields.length} fields${qualified}${relationNote})` }],
-        details: {},
-      };
+      return textToolResult(`Created source table node: ${params.tableName} (${params.fields.length} fields${qualified}${relationNote})`);
     },
   });
 
@@ -784,10 +786,7 @@ export default function govioCanvasExtension(
               : `${label}: relations none`,
         );
       }
-      return {
-        content: [{ type: "text", text: `Refreshed source table relations: ${notes.join("; ")}` }],
-        details: {},
-      };
+      return textToolResult(`Refreshed source table relations: ${notes.join("; ")}`);
     },
   });
 
@@ -828,10 +827,7 @@ export default function govioCanvasExtension(
       try {
         notes = await resolveChartConfig(params.config);
       } catch (err) {
-        return {
-          content: [{ type: "text", text: err instanceof Error ? err.message : String(err) }],
-          details: {},
-        };
+        return textToolResult(err instanceof Error ? err.message : String(err));
       }
       pushGovioNode({
         nodeType: "chart",
@@ -841,10 +837,7 @@ export default function govioCanvasExtension(
       });
       // resolveChartConfig sets fig.type (chart type label) on the config object.
       const chartType = String((params.config as { type?: unknown }).type ?? "chart");
-      return {
-        content: [{ type: "text", text: `Created chart node: ${params.title} (${chartType})${notes.length ? "\n" + notes.join("\n") : ""}` }],
-        details: {},
-      };
+      return textToolResult(`Created chart node: ${params.title} (${chartType})${notes.length ? "\n" + notes.join("\n") : ""}`);
     },
   });
 
@@ -862,10 +855,7 @@ export default function govioCanvasExtension(
       // dfName is interpolated into a shell command — readObserveInfo validates it.
       const info = await readObserveInfo(params.dfName);
       if (!info) {
-        return {
-          content: [{ type: "text", text: `DataFrame '${params.dfName}' not found in ObserveStore. Load it first via 'govio-cli observe load'.` }],
-          details: {},
-        };
+        return textToolResult(`DataFrame '${params.dfName}' not found in ObserveStore. Load it first via 'govio-cli observe load'.`);
       }
       const rows = info.rows || 0;
       const cols = info.columns || 0;
@@ -892,10 +882,7 @@ export default function govioCanvasExtension(
           context: piSessionContext(ctx),
         }),
       });
-      return {
-        content: [{ type: "text", text: `Created DataFrame node: ${params.dfName} (${rows} rows × ${cols} cols)` }],
-        details: {},
-      };
+      return textToolResult(`Created DataFrame node: ${params.dfName} (${rows} rows × ${cols} cols)`);
     },
   });
 

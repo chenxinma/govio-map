@@ -5,7 +5,7 @@ import { handleShareApi } from "./share-api.js";
 import { handleBundleApi } from "./bundle-api.js";
 import { agentSetup } from "./agent.js";
 import { ensureModelsConfig } from "./models-config.js";
-import { LOOPBACK_HOST, respondToCorsPreflight } from "./security.js";
+import { LOOPBACK_HOST, respondToCorsPreflight, sendJson } from "./security.js";
 import { prewarmInjectionGraphCache } from "./prompt-injection.js";
 
 let agentConfigNeeded = false;
@@ -40,8 +40,7 @@ export async function handleBackendRequest(req: IncomingMessage, res: ServerResp
   if (await handleShareApi(req, res)) return;
   // T3.6 session 打包（/export）的只读文件集通道 + T3.7 导入（/import）。
   if (await handleBundleApi(req, res)) return;
-  res.writeHead(404, { "Content-Type": "application/json" });
-  res.end(JSON.stringify({ error: "Not found" }));
+  sendJson(res, 404, { error: "Not found" });
 }
 
 /**

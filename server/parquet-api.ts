@@ -5,7 +5,7 @@ import { asyncBufferFromFile, parquetReadObjects } from "hyparquet";
 import type { AsyncBuffer } from "hyparquet/src/types.js";
 import { runGovioCli, getLoadedSkills, getSession } from "./agent.js";
 import { pushGovioNode, emitFlushed, flushGovioNodes } from "./govio-node-queue.js";
-import { corsHeadersFor } from "./security.js";
+import { corsHeadersFor, readJsonBody, sendJson } from "./security.js";
 import { agentSessionContext, buildManifest } from "./analysis-manifest.js";
 import { rerunDataFrame } from "./dataframe-rerun.js";
 import { runGovioCliWithArgs } from "./govio-cli-exec.js";
@@ -34,30 +34,6 @@ const SAFE_DF_NAME_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/;
  */
 const MAX_AUDIT_DECISION_IDS = 200;
 
-function readJsonBody(req: IncomingMessage): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
-        reject(new Error("Request body too large"));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => {
-      try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString("utf-8")));
-      } catch (err) {
-        reject(err);
-      }
-    });
-    req.on("error", reject);
-  });
-}
-
 /**
  * 从当前会话的 canvas sidecar（`<session-file>.canvas.json`）里取节点固化的 Manifest。
  *
@@ -84,6 +60,9 @@ function readManifestFromCanvas(nodeId: string): AnalysisManifest | null {
 export async function handleParquetApi(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
   // Per-request CORS headers: only local frontend origins are echoed back.
   const CORS_HEADERS = corsHeadersFor(req);
+  const send = (status: number, payload: unknown): void => {
+    sendJson(res, status, payload, CORS_HEADERS);
+  };
 
   // X26：CORS 预检不在本模块应答 —— 统一由 backend.ts 的 handleBackendRequest 在所有
   // handle*Api 之前处理（见 security.ts 的 respondToCorsPreflight）。此处原先的首位
@@ -101,20 +80,17 @@ export async function handleParquetApi(req: IncomingMessage, res: ServerResponse
       const dataframesRaw = JSON.parse(dataframesOutput);
       // 提取DataFrame名称列表
       const dataframes = dataframesRaw.dataframes?.map((df: { name: string }) => df.name) || [];
-      res.writeHead(200, { "Content-Type": "application/json", ...CORS_HEADERS });
-      res.end(JSON.stringify({ datasources, dataframes }));
+      send(200, { datasources, dataframes });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      res.writeHead(500, { "Content-Type": "application/json", ...CORS_HEADERS });
-      res.end(JSON.stringify({ error: message }));
+      send(500, { error: message });
     }
     return true;
   }
 
   // GET /api/skills - pi 已加载的 skill 列表
   if (req.url?.startsWith("/api/skills") && req.method === "GET") {
-    res.writeHead(200, { "Content-Type": "application/json", ...CORS_HEADERS });
-    res.end(JSON.stringify({ skills: getLoadedSkills() }));
+    send(200, { skills: getLoadedSkills() });
     return true;
   }
 
@@ -122,17 +98,19 @@ export async function handleParquetApi(req: IncomingMessage, res: ServerResponse
   if (req.url?.startsWith("/api/execute-sql") && req.method === "POST") {
     (async () => {
       try {
-        const parsed = await readJsonBody(req);
+        const parsed = await readJsonBody(req, {
+          maxBytes: MAX_BODY_BYTES,
+          emptyBody: "invalid-json",
+          tooLargeMessage: "Request body too large",
+        });
         const { datasource, name, sql } = (parsed ?? {}) as { datasource?: string; name?: string; sql?: string };
         if (!datasource || !name || !sql) {
-          res.writeHead(400, { "Content-Type": "application/json", ...CORS_HEADERS });
-          res.end(JSON.stringify({ error: "Missing required fields: datasource, name, sql" }));
+          send(400, { error: "Missing required fields: datasource, name, sql" });
           return;
         }
         // name is passed to the CLI and later used as a file name: reject anything exotic.
         if (!SAFE_DF_NAME_RE.test(name)) {
-          res.writeHead(400, { "Content-Type": "application/json", ...CORS_HEADERS });
-          res.end(JSON.stringify({ error: "Invalid DataFrame name: only letters, digits, '_', '-', '.' allowed" }));
+          send(400, { error: "Invalid DataFrame name: only letters, digits, '_', '-', '.' allowed" });
           return;
         }
 
@@ -153,8 +131,7 @@ export async function handleParquetApi(req: IncomingMessage, res: ServerResponse
         // 并可能为不存在的 DataFrame 固化错误留痕。透传 CLI 错误给前端。
         if (isLoadFailure(loadResult)) {
           const reason = loadResult.error || loadResult.message || "未知错误";
-          res.writeHead(400, { "Content-Type": "application/json", ...CORS_HEADERS });
-          res.end(JSON.stringify({ error: `SQL 执行失败：${reason}` }));
+          send(400, { error: `SQL 执行失败：${reason}` });
           return;
         }
 
@@ -204,12 +181,10 @@ export async function handleParquetApi(req: IncomingMessage, res: ServerResponse
           emitFlushed(events);
         }
 
-        res.writeHead(200, { "Content-Type": "application/json", ...CORS_HEADERS });
-        res.end(JSON.stringify({ success: true, result: loadResult }));
+        send(200, { success: true, result: loadResult });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        res.writeHead(500, { "Content-Type": "application/json", ...CORS_HEADERS });
-        res.end(JSON.stringify({ error: message }));
+        send(500, { error: message });
       }
     })();
     return true;
@@ -220,10 +195,6 @@ export async function handleParquetApi(req: IncomingMessage, res: ServerResponse
     let body = "";
     req.on("data", (chunk) => { body += chunk; });
     req.on("end", async () => {
-      const send = (status: number, payload: unknown) => {
-        res.writeHead(status, { "Content-Type": "application/json", ...CORS_HEADERS });
-        res.end(JSON.stringify(payload));
-      };
       try {
         const { nodeId } = JSON.parse(body || "{}") as { nodeId?: unknown };
         if (typeof nodeId !== "string" || !nodeId) {
@@ -257,10 +228,6 @@ export async function handleParquetApi(req: IncomingMessage, res: ServerResponse
   //  3. **只过滤不加工**：decisionIds 必填（缺失/空 → 400），只用来挑选返回哪些条目；
   //     不提供「缺省全量返回当前会话命令历史」的能力，超限时显式标记 truncated
   if (req.url?.startsWith("/api/permission-audit") && req.method === "GET") {
-    const send = (status: number, payload: unknown) => {
-      res.writeHead(status, { "Content-Type": "application/json", ...CORS_HEADERS });
-      res.end(JSON.stringify(payload));
-    };
     try {
       const session = getSession();
       const sessionFile = session?.sessionManager.getSessionFile();
@@ -308,15 +275,13 @@ export async function handleParquetApi(req: IncomingMessage, res: ServerResponse
     : 10;
 
   if (!dfName) {
-    res.writeHead(400, { "Content-Type": "application/json", ...CORS_HEADERS });
-    res.end(JSON.stringify({ error: "Missing 'df' query parameter" }));
+    send(400, { error: "Missing 'df' query parameter" });
     return true;
   }
 
   // Reject anything that is not a plain DataFrame name before touching the filesystem.
   if (!SAFE_DF_NAME_RE.test(dfName)) {
-    res.writeHead(400, { "Content-Type": "application/json", ...CORS_HEADERS });
-    res.end(JSON.stringify({ error: "Invalid 'df' parameter" }));
+    send(400, { error: "Invalid 'df' parameter" });
     return true;
   }
 
@@ -324,13 +289,11 @@ export async function handleParquetApi(req: IncomingMessage, res: ServerResponse
   const parquetPath = resolvePath(parquetDir, `${dfName}.parquet`);
   // Defense in depth: the resolved path must stay inside the DataFrame directory.
   if (!parquetPath.startsWith(parquetDir + sep)) {
-    res.writeHead(400, { "Content-Type": "application/json", ...CORS_HEADERS });
-    res.end(JSON.stringify({ error: "Invalid 'df' parameter" }));
+    send(400, { error: "Invalid 'df' parameter" });
     return true;
   }
   if (!existsSync(parquetPath)) {
-    res.writeHead(404, { "Content-Type": "application/json", ...CORS_HEADERS });
-    res.end(JSON.stringify({ error: `DataFrame '${dfName}' not found` }));
+    send(404, { error: `DataFrame '${dfName}' not found` });
     return true;
   }
 
@@ -362,9 +325,8 @@ export async function handleParquetApi(req: IncomingMessage, res: ServerResponse
     res.end(jsonString);
   } catch (err) {
     if (!responded) {
-      res.writeHead(500, { "Content-Type": "application/json", ...CORS_HEADERS });
       const errorMessage = err instanceof Error ? err.message : String(err);
-      res.end(JSON.stringify({ error: 'Internal Server Error', message: errorMessage }));
+      send(500, { error: 'Internal Server Error', message: errorMessage });
     }
   }
 
