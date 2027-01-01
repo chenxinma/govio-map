@@ -19,7 +19,7 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getSession } from "./agent.js";
-import { corsHeadersFor } from "./security.js";
+import { corsHeadersFor, readJsonBody, sendJson } from "./security.js";
 import { SHARE_NOT_FOUND_ERROR, type LiveSharePayload } from "../src/types/share.js";
 import { assertValidShareId } from "./storage/backend.js";
 import {
@@ -40,30 +40,6 @@ import {
 
 const MAX_BODY_BYTES = 1 * 1024 * 1024;
 
-function readJsonBody(req: IncomingMessage): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
-        reject(new Error("Request body too large"));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => {
-      try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString("utf-8") || "{}"));
-      } catch (err) {
-        reject(err);
-      }
-    });
-    req.on("error", reject);
-  });
-}
-
 function activeSessionFile(): string | null {
   const session = getSession();
   return session?.sessionManager.getSessionFile() ?? null;
@@ -75,8 +51,7 @@ const SHARE_NOT_FOUND = { error: SHARE_NOT_FOUND_ERROR };
 export async function handleShareApi(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
   const CORS_HEADERS = corsHeadersFor(req);
   const send = (status: number, payload: unknown): void => {
-    res.writeHead(status, { "Content-Type": "application/json", ...CORS_HEADERS });
-    res.end(JSON.stringify(payload));
+    sendJson(res, status, payload, CORS_HEADERS);
   };
 
   if (req.url === "/api/share-state" && req.method === "GET") {
@@ -150,11 +125,10 @@ export async function handleShareApi(req: IncomingMessage, res: ServerResponse):
           res.end();
           return true;
         }
-        res.writeHead(200, { "Content-Type": "application/json", ...headers });
         // etag 同时进 body：跨源时读响应头需要 Access-Control-Expose-Headers，
         // body 里的值前端无条件可读，作为下一次 If-None-Match 的来源更稳。
         const payload: LiveSharePayload = { readonly: true, etag: view.etag, ...view.record };
-        res.end(JSON.stringify(payload));
+        sendJson(res, 200, payload, headers);
       } catch (err) {
         send(500, { error: err instanceof Error ? err.message : String(err) });
       }
@@ -195,7 +169,11 @@ export async function handleShareApi(req: IncomingMessage, res: ServerResponse):
           send(409, { error: "canvas storage requires an active session" });
           return true;
         }
-        const parsed = await readJsonBody(req);
+        const parsed = await readJsonBody(req, {
+          maxBytes: MAX_BODY_BYTES,
+          emptyBody: "empty-object",
+          tooLargeMessage: "Request body too large",
+        });
         const body = (parsed ?? {}) as { profile?: unknown; canvasId?: unknown; clear?: unknown };
         if (body.clear === true) {
           clearStorageBinding(file);

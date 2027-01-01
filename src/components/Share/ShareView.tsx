@@ -29,6 +29,7 @@ import { nodeTypes } from '../Nodes';
 import LineageLegend from '../Canvas/LineageLegend';
 import CanvasMiniMap from '../Canvas/CanvasMiniMap';
 import { lineageEdgeDefaults } from '../../utils/lineage';
+import { nodeColorFor } from '../../utils/node-colors';
 import { ReadOnlyCanvasContext } from '../../hooks/useReadOnlyCanvas';
 import { neutralizeCanvasPersistence } from './canvas-persistence';
 import { apiBaseFrom } from '../../utils/share-link';
@@ -211,18 +212,7 @@ export default function ShareView({ token }: { token: string }) {
                 <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#e0e0e0" />
                 <Controls showInteractive={false} className="!bg-bg-surface !border-border-default !rounded-lg" />
                 {/* 只读页保留小地图导航：单纯移动视口，不产生任何数据副作用（X30） */}
-                <CanvasMiniMap
-                  nodeColor={(node) => {
-                    switch (node.type) {
-                      case 'sourceTable': return 'hsl(270, 60%, 60%)';
-                      case 'sqlQuery': return 'hsl(152, 58%, 52%)';
-                      case 'dataFrame': return 'hsl(25, 75%, 55%)';
-                      case 'report': return 'hsl(270, 60%, 70%)';
-                      case 'chart': return 'hsl(200, 70%, 55%)';
-                      default: return '#a7a7a7';
-                    }
-                  }}
-                />
+                <CanvasMiniMap nodeColor={(node) => nodeColorFor(node.type)} />
                 <LineageLegend />
               </ReactFlow>
             </ReactFlowProvider>

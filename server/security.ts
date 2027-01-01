@@ -82,6 +82,56 @@ export function respondToCorsPreflight(req: IncomingMessage, res: ServerResponse
 }
 
 /**
+ * 读取并解析一个有界 JSON 请求体。
+ *
+ * 三条既有路由共用同一流式算法，但显式保留各自差异：`emptyBody` 决定空请求体按 `{}`
+ * 还是按非法 JSON 处理，`tooLargeMessage` 保留原始异常文案。超限仍先 reject 再
+ * `req.destroy()`，不缓冲越界 chunk，也不改变真实 HTTP 下提前断开的既有行为。
+ */
+export function readJsonBody(
+  req: IncomingMessage,
+  opts: {
+    maxBytes: number;
+    emptyBody: "empty-object" | "invalid-json";
+    tooLargeMessage: string;
+  },
+): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > opts.maxBytes) {
+        reject(new Error(opts.tooLargeMessage));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      try {
+        const text = Buffer.concat(chunks).toString("utf-8");
+        resolve(JSON.parse(opts.emptyBody === "empty-object" ? text || "{}" : text));
+      } catch (err) {
+        reject(err);
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+/** 后端 JSON 响应的唯一写出步骤；附加头与调用方给出的顺序原样保留。 */
+export function sendJson(
+  res: ServerResponse,
+  status: number,
+  payload: unknown,
+  headers: Record<string, string> = {},
+): void {
+  res.writeHead(status, { "Content-Type": "application/json", ...headers });
+  res.end(JSON.stringify(payload));
+}
+
+/**
  * Validate an untrusted Origin header on a WebSocket upgrade request.
  * Browsers always send Origin when opening a WebSocket; a present but
  * non-allowlisted Origin means a cross-site page is trying to hijack the

@@ -15,6 +15,7 @@ import CanvasMiniMap from './CanvasMiniMap';
 import NodeFindBar from './NodeFindBar';
 import LineageLegend from './LineageLegend';
 import { lineageEdgeDefaults } from '../../utils/lineage';
+import { nodeColorFor } from '../../utils/node-colors';
 
 export default function Canvas() {
   const nodes = useCanvasStore((s) => s.nodes);
@@ -70,18 +71,7 @@ export default function Canvas() {
           showInteractive={false}
           className="!bg-bg-surface !border-border-default !rounded-lg"
         />
-        <CanvasMiniMap
-          nodeColor={(node) => {
-            switch (node.type) {
-              case 'sourceTable': return 'hsl(270, 60%, 60%)';
-              case 'sqlQuery': return 'hsl(152, 58%, 52%)';
-              case 'dataFrame': return 'hsl(25, 75%, 55%)';
-              case 'report': return 'hsl(270, 60%, 70%)';
-              case 'chart': return 'hsl(200, 70%, 55%)';
-              default: return '#a7a7a7';
-            }
-          }}
-        />
+        <CanvasMiniMap nodeColor={(node) => nodeColorFor(node.type)} />
         <LineageLegend />
       </ReactFlow>
 

@@ -107,12 +107,6 @@ export function backendForProfile(profileId: string): CanvasStorageBackend {
   return new S3CanvasBackend(profileId);
 }
 
-/** 该会话工件生效的后端（无绑定 = null = 本地默认路径，调用方保持旧行为）。 */
-export function effectiveBackend(sessionFile: string): CanvasStorageBackend | null {
-  const binding = readStorageBinding(sessionFile);
-  return binding ? backendForProfile(binding.profile) : null;
-}
-
 export function contentHash(json: string): string {
   return createHash("sha256").update(json, "utf-8").digest("hex").slice(0, 16);
 }
@@ -211,6 +205,5 @@ export function queueRemoteDelete(sessionFile: string): void {
   if (!binding) return;
   void backendForProfile(binding.profile)
     .remove(binding.canvasId)
-    .then(() => undefined)
     .catch((err) => console.warn(`[storage] canvas remote delete failed: ${err instanceof Error ? err.message : String(err)}`));
 }

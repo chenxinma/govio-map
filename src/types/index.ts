@@ -264,26 +264,3 @@ export interface MockTable {
   rowCount: number;
   fields: TableField[];
 }
-
-export interface MockResponse {
-  tables: string[];
-  sql: string;
-  explanation: string;
-  outputColumns: string[];
-}
-
-export interface MockDataFrameResponse {
-  dfName: string;
-  sourceName: string;
-  totalRows: number;
-  totalColumns: number;
-  memoryUsage: string;
-  columns: DataFrameColumn[];
-  previewData: Record<string, unknown>[];
-}
-
-export interface MockReportResponse {
-  reportType: ReportType;
-  title: string;
-  content: string;
-}

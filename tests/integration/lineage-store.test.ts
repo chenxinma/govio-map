@@ -295,6 +295,22 @@ describe("X38 canvas-store：守卫与零回归", () => {
     expect(flowOf(edges)).toEqual([]); // 紫边不带 X38 的 lineage.flow 标记
   });
 
+  it("sourceRefs 重复 label 与既有 pair 在新建/dup 两条路径都不重复建边", () => {
+    const st = useCanvasStore.getState();
+    st.createGovioNode(baseEvent({ nodeType: "sourceTable", title: "orders", tableName: "orders" }));
+    const tableId = useCanvasStore.getState().nodes[0].id;
+    const event = memoryLoad("df_orders", "select * from orders", undefined, {
+      sourceRefs: [{ label: "orders" }, { label: "orders" }],
+    });
+    st.createGovioNode(event);
+    const dfId = useCanvasStore.getState().nodes[1].id;
+    expect(greenPairs(useCanvasStore.getState().edges)).toEqual([`${tableId}->${dfId}`]);
+    expect(useCanvasStore.getState().edges[0].id).toBe(`e-${tableId}-${dfId}`);
+
+    st.createGovioNode(event);
+    expect(greenPairs(useCanvasStore.getState().edges)).toEqual([`${tableId}->${dfId}`]);
+  });
+
   it("sourceTable→dataFrame 既有声明通路保持原状（范围外，不新增证据边）", () => {
     const st = useCanvasStore.getState();
     st.createGovioNode(baseEvent({ nodeType: "sourceTable", title: "orders", tableName: "orders" }));

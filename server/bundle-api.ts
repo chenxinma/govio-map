@@ -30,7 +30,7 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { getSession } from "./agent.js";
-import { corsHeadersFor } from "./security.js";
+import { corsHeadersFor, readJsonBody, sendJson } from "./security.js";
 import { assertValidSessionPath } from "./session-history.js";
 import {
   BundleSessionNotFoundError,
@@ -47,30 +47,6 @@ const MAX_IMPORT_BODY_BYTES = 8 * 1024;
 function activeSessionFile(): string | null {
   const session = getSession();
   return session?.sessionManager.getSessionFile() ?? null;
-}
-
-function readJsonBody(req: IncomingMessage, maxBytes: number): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > maxBytes) {
-        reject(new Error("request body too large"));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => {
-      try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString("utf-8") || "{}"));
-      } catch (err) {
-        reject(err);
-      }
-    });
-    req.on("error", reject);
-  });
 }
 
 /** 导入错误码 → HTTP 状态（错误码表见 `docs/specs/06-backend.md`）。 */
@@ -99,8 +75,7 @@ export function importStatusFor(code: ImportErrorCode): number {
 export async function handleBundleApi(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
   const CORS_HEADERS = corsHeadersFor(req);
   const send = (status: number, payload: unknown, extraHeaders: Record<string, string> = {}): void => {
-    res.writeHead(status, { "Content-Type": "application/json", ...extraHeaders, ...CORS_HEADERS });
-    res.end(JSON.stringify(payload));
+    sendJson(res, status, payload, { ...extraHeaders, ...CORS_HEADERS });
   };
 
   let url: URL;
@@ -169,7 +144,11 @@ export async function handleBundleApi(req: IncomingMessage, res: ServerResponse)
 
     let body: unknown;
     try {
-      body = await readJsonBody(req, MAX_IMPORT_BODY_BYTES);
+      body = await readJsonBody(req, {
+        maxBytes: MAX_IMPORT_BODY_BYTES,
+        emptyBody: "empty-object",
+        tooLargeMessage: "request body too large",
+      });
     } catch (err) {
       const tooLarge = /too large/i.test(err instanceof Error ? err.message : String(err));
       send(tooLarge ? 413 : 400, { error: tooLarge ? "request-too-large" : "invalid-json-body" });

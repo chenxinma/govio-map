@@ -14,6 +14,7 @@ import {
   unresolvedRefs,
   upsertLineageNode,
   type FlowEdgeCandidate,
+  type LineageIndex,
   type LineageRef,
 } from '../utils/lineage-index';
 import { apiBaseFrom } from '../utils/share-link';
@@ -21,6 +22,7 @@ import {
   findSourceTableNodeIds,
   planTableSemanticEdgeSync,
   tableSemanticEdgeCandidates,
+  type TableSemanticEdgeCandidate,
 } from '../utils/table-relations';
 import { relationEdgeLabel } from '../utils/table-relations-ui';
 import { MOCK_TABLES } from '../data/mock-tables';
@@ -65,6 +67,48 @@ export function inferredFlowEdge(candidate: FlowEdgeCandidate): Edge {
 export function declaredFlowEdge(sourceId: string, targetId: string): Edge {
   const edge = lineageEdge('data', { id: `e-${sourceId}-${targetId}`, source: sourceId, target: targetId });
   return { ...edge, data: { ...edge.data, lineage: { flow: 'declared', evidence: [] as LineageRef[] } } };
+}
+
+/** sourceRefs 的存量匹配规则：title / tableName / dfName 三种标签同一优先级。 */
+function sourceRefMatches(node: Node, label: string): boolean {
+  const d = node.data as unknown as CanvasNodeData;
+  return d.title === label || ("tableName" in d && d.tableName === label) || ("dfName" in d && d.dfName === label);
+}
+
+/** 为 sourceRefs 生成尚未覆盖的声明边；新建与同 dfName dup 路径共用同一去重规则。 */
+function sourceRefEdgeAdditions(
+  nodes: Node[],
+  targetId: string,
+  refs: Array<{ label: string }>,
+  existingEdges: Edge[],
+  dismissedPairs: ReadonlySet<string> = new Set(),
+): Edge[] {
+  const additions: Edge[] = [];
+  const covered = new Set(existingEdges.map((edge) => pairKey(edge.source, edge.target)));
+  for (const ref of refs) {
+    const sourceNode = nodes.find((node) => sourceRefMatches(node, ref.label));
+    if (!sourceNode) continue;
+    const pair = pairKey(sourceNode.id, targetId);
+    if (dismissedPairs.has(pair) || covered.has(pair)) continue;
+    covered.add(pair);
+    additions.push(lineageEdge("data", {
+      id: `e-${sourceNode.id}-${targetId}`,
+      source: sourceNode.id,
+      target: targetId,
+    }));
+  }
+  return additions;
+}
+
+/** 用索引中的最新血缘替换节点自述，并同步 unresolved（空值时移除旧键）。 */
+function withCurrentUnresolved(index: LineageIndex, node: Node): Node {
+  const lineage = index.byNode.get(node.id);
+  if (!lineage) return node;
+  const unresolved = unresolvedRefs(index, node.id);
+  const nextLineage = { ...lineage };
+  if (unresolved.length > 0) nextLineage.unresolved = unresolved;
+  else delete (nextLineage as { unresolved?: string[] }).unresolved;
+  return { ...node, data: { ...node.data, lineage: nextLineage } };
 }
 
 /**
@@ -138,6 +182,20 @@ function applyTableRelationKeys(
   return next;
 }
 
+/** 表间语义边的唯一构造：原文挂 edge.data，label 仍只取列映射摘要。 */
+function newTableSemanticEdge(candidate: TableSemanticEdgeCandidate): Edge {
+  const { sourceId, targetId, relations } = candidate;
+  const edge = lineageEdge('semantic', {
+    id: `e-${sourceId}-${targetId}-sem`,
+    source: sourceId,
+    target: targetId,
+  });
+  const label = relations && relations.length > 0 ? relationEdgeLabel(relations) : '';
+  return relations && relations.length > 0
+    ? { ...edge, data: { ...edge.data, tableRelations: relations }, ...(label ? { label } : {}) }
+    : edge;
+}
+
 /**
  * X45：按 `planTableSemanticEdgeSync` 应用表间语义边的新建/更新/删除。
  * 样式、id 规则、label 来源与 X10/X13 建边口径完全一致（lineageEdge 工厂 + relationEdgeLabel）。
@@ -168,17 +226,7 @@ function applyTableSemanticEdgeSync(
       });
       continue;
     }
-    const edge = lineageEdge('semantic', {
-      id: `e-${candidate.sourceId}-${candidate.targetId}-sem`,
-      source: candidate.sourceId,
-      target: candidate.targetId,
-    });
-    nextEdges = [
-      ...nextEdges,
-      relations && relations.length > 0
-        ? { ...edge, data: { ...edge.data, tableRelations: relations }, ...(label ? { label } : {}) }
-        : edge,
-    ];
+    nextEdges = [...nextEdges, newTableSemanticEdge(candidate)];
   }
   return { nodes, edges: nextEdges };
 }
@@ -484,27 +532,7 @@ export const useCanvasStore = create<CanvasStore>()(
           let nextEdges = refreshed.edges;
           // 存量 sourceRefs label 匹配（非 df 目标 = sourceTable 的既有通路，范围外保持不动）
           if (event.sourceRefs && event.sourceRefs.length > 0) {
-            const addEdges: Edge[] = [];
-            for (const ref of event.sourceRefs) {
-              const sourceNode = refreshed.nodes.find((n) => {
-                const d = n.data as unknown as CanvasNodeData;
-                return (
-                  d.title === ref.label ||
-                  ("tableName" in d && d.tableName === ref.label) ||
-                  ("dfName" in d && d.dfName === ref.label)
-                );
-              });
-              if (!sourceNode) continue;
-              const pair = pairKey(sourceNode.id, dupDf.id);
-              if (dismissed.has(pair)) continue;
-              if (nextEdges.some((e) => pairKey(e.source, e.target) === pair)) continue;
-              if (addEdges.some((e) => pairKey(e.source, e.target) === pair)) continue;
-              addEdges.push(lineageEdge("data", {
-                id: `e-${sourceNode.id}-${dupDf.id}`,
-                source: sourceNode.id,
-                target: dupDf.id,
-              }));
-            }
+            const addEdges = sourceRefEdgeAdditions(refreshed.nodes, dupDf.id, event.sourceRefs, nextEdges, dismissed);
             if (addEdges.length > 0) nextEdges = [...nextEdges, ...addEdges];
           }
           set({ nodes: refreshed.nodes, edges: nextEdges });
@@ -621,24 +649,7 @@ export const useCanvasStore = create<CanvasStore>()(
     // sourceRefs label 匹配（存量通路）：df 目标已由证据边接管，这里改成「同一节点对已覆盖
     // 就跳过」，因此实际只对 sourceTable 目标生效（范围外的既有行为，原样保留）。
     if (event.sourceRefs) {
-      for (const ref of event.sourceRefs) {
-        const matched = nodes.find((n) => {
-          const d = n.data as unknown as CanvasNodeData;
-          return (
-            d.title === ref.label ||
-            ("tableName" in d && d.tableName === ref.label) ||
-            ("dfName" in d && d.dfName === ref.label)
-          );
-        });
-        if (!matched) continue;
-        const pair = pairKey(matched.id, nodeId);
-        if (newEdges.some((e) => pairKey(e.source, e.target) === pair)) continue;
-        newEdges.push(lineageEdge("data", {
-          id: `e-${matched.id}-${nodeId}`,
-          source: matched.id,
-          target: nodeId,
-        }));
-      }
+      newEdges.push(...sourceRefEdgeAdditions(nodes, nodeId, event.sourceRefs, newEdges));
     }
 
     // 语义血缘边（T2.2 口径沿袭）：新 sqlQuery 的 semanticRefs 与既有 sqlQuery 节点
@@ -665,23 +676,7 @@ export const useCanvasStore = create<CanvasStore>()(
     // lineage.ts APPEARANCE），id 加 -sem 后缀，同一对节点只保留一条（与数据血缘边可并存）。
     if (event.nodeType === "sourceTable") {
       const candidates = tableSemanticEdgeCandidates(nodes, { id: nodeId, data: newNode.data }, edges);
-      for (const { sourceId, targetId, relations } of candidates) {
-        const edge = lineageEdge("semantic", {
-          id: `e-${sourceId}-${targetId}-sem`,
-          source: sourceId,
-          target: targetId,
-        });
-        // X13 关系详情上边：匹配到的关系挂进 edge.data（data.lineageKind 仍由工厂给出、
-        // 不被覆盖），label 取同一份关系的**列映射**摘要（X15 起不含关系类型）。
-        // 形状/样式/Handle 全部来自 lineageEdge 工厂；没匹配到关系（含 sqlQuery 口径沿袭边、
-        // 历史边）时不加 label；关系全部缺列信息时 label 为空串 → 不建 label 键。
-        const label = relations && relations.length > 0 ? relationEdgeLabel(relations) : '';
-        newEdges.push(
-          relations && relations.length > 0
-            ? { ...edge, data: { ...edge.data, tableRelations: relations }, ...(label ? { label } : {}) }
-            : edge,
-        );
-      }
+      for (const candidate of candidates) newEdges.push(newTableSemanticEdge(candidate));
     }
 
     const allEdges = [...edges, ...newEdges];
@@ -698,16 +693,7 @@ export const useCanvasStore = create<CanvasStore>()(
     );
     const refreshedNodes =
       reverseTargets.size > 0
-        ? nodes.map((n) => {
-            if (!reverseTargets.has(n.id)) return n;
-            const consumerLineage = index.byNode.get(n.id);
-            if (!consumerLineage) return n;
-            const remaining = unresolvedRefs(index, n.id);
-            const nextLineage = { ...consumerLineage };
-            if (remaining.length > 0) nextLineage.unresolved = remaining;
-            else delete (nextLineage as { unresolved?: string[] }).unresolved;
-            return { ...n, data: { ...n.data, lineage: nextLineage } };
-          })
+        ? nodes.map((n) => (reverseTargets.has(n.id) ? withCurrentUnresolved(index, n) : n))
         : nodes;
     set({ nodes: [...refreshedNodes, positionedNode], edges: allEdges });
   },
@@ -908,16 +894,7 @@ export const useCanvasStore = create<CanvasStore>()(
       if (touched.length > 0) {
         const index = rebuildLineageIndex(remainingNodes, remainingEdges);
         const touchedIds = new Set(touched.map((n) => n.id));
-        finalNodes = remainingNodes.map((n) => {
-          if (!touchedIds.has(n.id)) return n;
-          const lineage = index.byNode.get(n.id);
-          if (!lineage) return n;
-          const unresolved = unresolvedRefs(index, n.id);
-          const nextLineage = { ...lineage };
-          if (unresolved.length > 0) nextLineage.unresolved = unresolved;
-          else delete (nextLineage as { unresolved?: string[] }).unresolved;
-          return { ...n, data: { ...n.data, lineage: nextLineage } };
-        });
+        finalNodes = remainingNodes.map((n) => (touchedIds.has(n.id) ? withCurrentUnresolved(index, n) : n));
       }
     }
     set({
