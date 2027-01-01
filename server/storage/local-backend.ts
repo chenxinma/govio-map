@@ -11,7 +11,7 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve as resolvePath } from "node:path";
+import { dirname, resolve as resolvePath } from "node:path";
 import { assertValidCanvasId, StorageConflictError, type CanvasRecord, type CanvasStorageBackend } from "./backend.js";
 
 export class LocalCanvasBackend implements CanvasStorageBackend {
@@ -76,9 +76,4 @@ export class LocalCanvasBackend implements CanvasStorageBackend {
 
 export function localEtag(json: string): string {
   return createHash("sha256").update(json, "utf-8").digest("hex").slice(0, 16);
-}
-
-/** join 供测试拼路径（避免各处再引 path 语义） */
-export function localCanvasFileName(canvasId: string): string {
-  return join(`${canvasId}.canvas.json`);
 }

@@ -5,7 +5,7 @@ import { listSessions, deleteSession, saveCanvas, loadCanvas, buildTranscript, a
 import { refreshCanvasFromRemote } from "./storage/canvas-storage.js";
 import { consumeStagedFork, readStagedFork } from "./share.js";
 import { buildInjectionContext, composePrompt, buildTraceEntry, recordInjectionTrace } from "./prompt-injection.js";
-import { detectSecretLeaks, redactSecrets, redactForLog, recordSecretGuardAudit, buildSecretRedirect } from "./secret-guard.js";
+import { detectSecretLeaks, redactSecrets, redactForLog, recordSecretGuardAudit, buildSecretRedirect, type SecretGuardEntryKind } from "./secret-guard.js";
 import {
   getOnboardingStatus,
   initGraph,
@@ -222,20 +222,7 @@ export function setupWebSocket(server: import("http").Server) {
     switch (msg.type) {
       case "prompt":
         if (msg.content) {
-          // X34 秘密结构性路由：凭据硬拦截必须先于注入组装与一切日志（含密内容绝不落日志）。
-          // 命中即拒绝执行，redirect 到 GUI 数据源表单（凭据加密存本机、不发往大模型）。
-          const leaks = detectSecretLeaks(msg.content);
-          if (leaks.length > 0) {
-            recordSecretGuardAudit({
-              sessionId: session.sessionId,
-              sessionFile: session.sessionManager.getSessionFile() ?? null,
-              kind: "prompt",
-              content: msg.content,
-              matches: leaks,
-            });
-            sendMsg(ws, buildSecretRedirect(leaks));
-            break;
-          }
+          if (redirectSecretMessage(ws, session, "prompt", msg.content)) break;
           setCurrentReferencedNodes(msg.referencedNodes);
           // 注入（表限定名 + 图谱实体）需异步查图谱；makePrompt 内部永不 throw，
           // 图谱失败降级为现状行为（不阻断会话）。流式判定推迟到派发时刻。
@@ -262,19 +249,7 @@ export function setupWebSocket(server: import("http").Server) {
         break;
       case "steer":
         if (msg.content) {
-          // X34 秘密结构性路由：steer 同样进 LLM 上下文，拦截语义与 prompt 一致（最早处、先于一切日志）。
-          const leaks = detectSecretLeaks(msg.content);
-          if (leaks.length > 0) {
-            recordSecretGuardAudit({
-              sessionId: session.sessionId,
-              sessionFile: session.sessionManager.getSessionFile() ?? null,
-              kind: "steer",
-              content: msg.content,
-              matches: leaks,
-            });
-            sendMsg(ws, buildSecretRedirect(leaks));
-            break;
-          }
+          if (redirectSecretMessage(ws, session, "steer", msg.content)) break;
           // steer 属于本轮运行的补充指令（同一次注入上下文）→ **不清**口径引用，
           // 否则本轮后续产出的 SQL 会丢 semanticRefs（实测：steer 后 5s 生成的 SQL 无口径）。
           // 清理统一由 agent_end 负责。
@@ -304,20 +279,7 @@ export function setupWebSocket(server: import("http").Server) {
         break;
       case "followUp":
         if (msg.content) {
-          // X34 秘密结构性路由：followUp 同样进 LLM 上下文，拦截语义与 prompt/steer 一致
-          //（最早处、先于一切日志；命中即不入队，redirect 到数据源表单）。
-          const leaks = detectSecretLeaks(msg.content);
-          if (leaks.length > 0) {
-            recordSecretGuardAudit({
-              sessionId: session.sessionId,
-              sessionFile: session.sessionManager.getSessionFile() ?? null,
-              kind: "followUp",
-              content: msg.content,
-              matches: leaks,
-            });
-            sendMsg(ws, buildSecretRedirect(leaks));
-            break;
-          }
+          if (redirectSecretMessage(ws, session, "followUp", msg.content)) break;
           // followUp 同样不注入，但属本轮补充 → 不清口径引用（统一由 agent_end 处理）
           const clientMsgId = msg.clientMsgId;
           session
@@ -683,6 +645,30 @@ export function setupWebSocket(server: import("http").Server) {
  */
 function sendMsg(ws: WebSocket, msg: WSServerMessage): void {
   ws.send(JSON.stringify(msg));
+}
+
+/**
+ * X34 秘密结构性路由：prompt/steer/followUp 三条 LLM 入站通道共用同一顺序。
+ * 命中即先记只含哈希的审计，再回 secret_redirect；返回 true 时调用方立即停止原动作。
+ * 检测发生在注入组装、日志与任何 session 调用之前。
+ */
+function redirectSecretMessage(
+  ws: WebSocket,
+  session: SessionInstance,
+  kind: SecretGuardEntryKind,
+  content: string,
+): boolean {
+  const leaks = detectSecretLeaks(content);
+  if (leaks.length === 0) return false;
+  recordSecretGuardAudit({
+    sessionId: session.sessionId,
+    sessionFile: session.sessionManager.getSessionFile() ?? null,
+    kind,
+    content,
+    matches: leaks,
+  });
+  sendMsg(ws, buildSecretRedirect(leaks));
+  return true;
 }
 
 /** 编译期穷尽校验：WSClientMessage 新增消息类型必须在 handleNormalMessage 落 case，否则构建失败 */

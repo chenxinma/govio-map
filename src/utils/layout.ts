@@ -55,7 +55,6 @@ function findNonOverlappingPosition(
   candidate: { x: number; y: number },
   size: { width: number; height: number },
   existingRects: Array<{ x: number; y: number; w: number; h: number }>,
-  direction: 'down' | 'right',
 ): { x: number; y: number } {
   let pos = { ...candidate };
   let attempts = 0;
@@ -66,11 +65,7 @@ function findNonOverlappingPosition(
     const overlap = existingRects.some((r) => rectsOverlap(rect, r));
     if (!overlap) return pos;
 
-    if (direction === 'down') {
-      pos = { x: pos.x, y: pos.y + size.height + GAP_Y };
-    } else {
-      pos = { x: pos.x + size.width + GAP_X, y: pos.y };
-    }
+    pos = { x: pos.x, y: pos.y + size.height + GAP_Y };
     attempts++;
   }
 
@@ -113,7 +108,7 @@ export function positionNewNode(
     avgY /= sourceNodes.length;
 
     const candidate = { x: rightmostX + GAP_X, y: avgY };
-    return findNonOverlappingPosition(candidate, size, existingRects, 'down');
+    return findNonOverlappingPosition(candidate, size, existingRects);
   }
 
   // Independent: place below same-type nodes
@@ -132,7 +127,7 @@ export function positionNewNode(
       }
     }
     const candidate = { x: xOfBottom, y: bottomY + GAP_Y };
-    return findNonOverlappingPosition(candidate, size, existingRects, 'down');
+    return findNonOverlappingPosition(candidate, size, existingRects);
   }
 
   // No same-type nodes: place at the bottom-left of all nodes
@@ -145,7 +140,7 @@ export function positionNewNode(
       if (n.position.x < minX) minX = n.position.x;
     }
     const candidate = { x: minX, y: maxY + GAP_Y };
-    return findNonOverlappingPosition(candidate, size, existingRects, 'down');
+    return findNonOverlappingPosition(candidate, size, existingRects);
   }
 
   // Empty canvas
@@ -247,7 +242,7 @@ function alignSemanticPeers(nodes: Node[], dataEdges: Edge[], semanticEdges: Edg
         const occupied = nodes
           .filter((o) => o.id !== m && (!members.has(o.id) || placed.has(o.id)))
           .map(rectOf);
-        n.position = findNonOverlappingPosition({ x, y }, size, occupied, 'down');
+        n.position = findNonOverlappingPosition({ x, y }, size, occupied);
       };
       for (const m of outAdj.get(p) ?? []) {
         if (!members.has(m) || placed.has(m)) continue;

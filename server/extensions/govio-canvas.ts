@@ -180,11 +180,6 @@ function parseCompareArgs(cmd: string): { source: string; target: string; joinCo
   return { source, target, joinColumns };
 }
 
-// function parseReleaseArgs(cmd: string): { name: string } | null {
-//   const name = extractNamedArg(cmd, "name");
-//   return name ? { name } : null;
-// }
-
 function parseExploreArgs(cmd: string): { dataframes: string[] } | null {
   const match = cmd.match(/--dataframes[=\s]+(.+)/);
   if (!match) return null;
@@ -268,10 +263,6 @@ function estimateMemoryUsage(rows: number, cols: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function extractAssistantText(message: { content: Array<{ type: string; text?: string }> }): string {
-  return extractTextContent(message.content);
 }
 
 function extractSqlCodeBlocks(text: string): Array<{ sql: string; outputColumns: string[] }> {
@@ -655,18 +646,6 @@ function handleExploreResult(cmd: string, stdout: string): void {
 }
 
 
-// function handleReleaseResult(cmd: string): void {
-//   const args = parseReleaseArgs(cmd);
-//   if (!args) return;
-//   pushGovioNode({
-//     nodeType: "report",
-//     title: `Released: ${args.name}`,
-//     reportType: "diff",
-//     content: `DataFrame \`${args.name}\` has been released from memory.`,
-//     sourceRefs: [{ label: args.name }],
-//   });
-// }
-
 // ── Extension Entry ────────────────────────────────────────────────
 
 export default function govioCanvasExtension(
@@ -981,7 +960,7 @@ export default function govioCanvasExtension(
         handleExploreResult(cmd, stdout);
         break;
       case "release":
-        // handleReleaseResult(cmd);
+        // release 由 govio-cli 执行，不在画布上创建节点。
         break;
     }
   });
@@ -990,7 +969,7 @@ export default function govioCanvasExtension(
     if (event.message.role !== "assistant") return;
     if (!event.message.content) return;
 
-    const text = extractAssistantText(event.message);
+    const text = extractTextContent(event.message.content);
     if (!text) return;
 
     const sqlBlocks = extractSqlCodeBlocks(text);
@@ -1011,7 +990,6 @@ export default function govioCanvasExtension(
     const pendingCaliber: Array<{ nodeEvent: GovioNodeCreateEvent; sql: string }> = [];
     for (const block of sqlBlocks) {
       const dfName = extractDfName(text) || nextDfName();
-      // const sourceName = extractDataSource(block.sql);
       const tableName = extractTableName(block.sql);
       const nodeEvent: GovioNodeCreateEvent = {
         nodeType: "sqlQuery",

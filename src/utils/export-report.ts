@@ -47,20 +47,13 @@ import {
 import { semanticRefBadges } from './semantic-refs-ui';
 import { RERUN_OUTCOME_LABELS, formatRerunTime, hasDrift, latestRerun } from './rerun';
 import { manifestModelLabel, manifestOriginLabel } from './manifest-labels';
+import { NODE_COLORS } from './node-colors';
+export { NODE_COLORS } from './node-colors';
 import { REPORT_CSS } from './export-report-style';
 
 // ---------------------------------------------------------------------------
 // 类型与常量
 // ---------------------------------------------------------------------------
-
-/** 节点类型 → 卡片左边框 / 血缘图盒子的颜色（与画布 MiniMap、节点组件同值） */
-export const NODE_COLORS: Record<NodeType, string> = {
-  sourceTable: 'hsl(270, 60%, 60%)',
-  sqlQuery: 'hsl(152, 58%, 52%)',
-  dataFrame: 'hsl(25, 75%, 55%)',
-  report: 'hsl(270, 60%, 70%)',
-  chart: 'hsl(200, 70%, 55%)',
-};
 
 /** 节点类型 → 中文标签 */
 export const NODE_LABELS: Record<NodeType, string> = {

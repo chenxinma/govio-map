@@ -250,6 +250,16 @@ function removeFromMapSet(map: Map<string, Set<string>>, key: string, id: string
   if (set.size === 0) map.delete(key);
 }
 
+/** 把节点自述写入索引的三处投影（upsert 与重建共用）。 */
+function registerNodeLineage(index: LineageIndex, nodeId: string, lineage: NodeLineage): void {
+  index.byNode.set(nodeId, lineage);
+  for (const key of lineage.provides) addToMapSet(index.providers, key, nodeId);
+  for (const ref of lineage.refs) {
+    // `sql:` 身份键也会进 refOwners：F4 的反向补齐（sqlQuery 后于 df 落地）靠它
+    addToMapSet(index.refOwners, ref.key, nodeId);
+  }
+}
+
 /** 无向节点对键：同一对节点无论方向只算一条 */
 export function pairKey(a: string, b: string): string {
   return a < b ? `${a}|${b}` : `${b}|${a}`;
@@ -263,12 +273,7 @@ export function upsertLineageNode(
 ): NodeLineage {
   unregisterLineageNode(index, node.id);
   const lineage = options.sqlRefs ? computeLineage(node, options) : ensureLineage(node);
-  index.byNode.set(node.id, lineage);
-  for (const key of lineage.provides) addToMapSet(index.providers, key, node.id);
-  for (const ref of lineage.refs) {
-    // `sql:` 身份键也会进 refOwners：F4 的反向补齐（sqlQuery 后于 df 落地）靠它
-    addToMapSet(index.refOwners, ref.key, node.id);
-  }
+  registerNodeLineage(index, node.id, lineage);
   return lineage;
 }
 
@@ -296,9 +301,7 @@ export function rebuildLineageIndex(nodes: LineageNodeLike[], edges: LineageEdge
   for (const node of nodes) {
     if (!node?.id) continue;
     const lineage = ensureLineage(node);
-    index.byNode.set(node.id, lineage);
-    for (const key of lineage.provides) addToMapSet(index.providers, key, node.id);
-    for (const ref of lineage.refs) addToMapSet(index.refOwners, ref.key, node.id);
+    registerNodeLineage(index, node.id, lineage);
   }
   for (const edge of edges) {
     if (!edge || !isGreenEdgeData(edge.data)) continue;

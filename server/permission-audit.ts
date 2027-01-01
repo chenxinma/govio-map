@@ -23,9 +23,6 @@ import type { PermissionDecision } from "./permission-manager.js";
 /** 审计记录结构版本；字段增删时递增，供导出与迁移做兼容判断 */
 export const PERMISSION_AUDIT_VERSION = 1;
 
-/** 审计记录类型：请求 / 决策 / 放行模式变更 */
-export type PermissionAuditEventType = "permission_request" | "permission_decision" | "permission_mode";
-
 /**
  * 决策来源：区分「用户亲手点的」与「系统代答的」。
  * - `user`：前端 PermissionCard 上点了允许/拒绝/修改

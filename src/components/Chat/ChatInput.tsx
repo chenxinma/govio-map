@@ -1,27 +1,12 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
-import { Send, Square, Database, Code, Table2, FileText, BarChart3, X } from "lucide-react";
-import type { ReferencedNode, NodeType } from "../../types";
+import { Send, Square, X } from "lucide-react";
+import type { ReferencedNode } from "../../types";
+import { nodeIconFor, nodeTextColorFor } from "./node-appearance";
 import { useCommands } from "../../commands/useCommands";
 import { filterCommands, parseSlashCommand } from "../../commands/registry";
 import CommandSuggestion from "../../commands/CommandSuggestion";
 import type { SlashCommand, CommandContext } from "../../commands/types";
 import { apiBaseFrom } from "../../utils/share-link";
-
-const NODE_ICONS: Record<NodeType, typeof Database> = {
-  sourceTable: Database,
-  sqlQuery: Code,
-  dataFrame: Table2,
-  report: FileText,
-  chart: BarChart3,
-};
-
-const NODE_COLORS: Record<NodeType, string> = {
-  sourceTable: "text-node-source",
-  sqlQuery: "text-node-sql",
-  dataFrame: "text-node-df",
-  report: "text-node-report",
-  chart: "text-node-chart",
-};
 
 interface ChatInputProps {
   onSend: (content: string) => void;
@@ -293,13 +278,13 @@ export default function ChatInput({
       {referencedNodes.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {referencedNodes.map((ref) => {
-            const Icon = NODE_ICONS[ref.type] || Database;
+            const Icon = nodeIconFor(ref.type);
             return (
               <span
                 key={ref.nodeId}
                 className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs bg-bg-surface border border-border-default"
               >
-                <Icon size={12} className={NODE_COLORS[ref.type] || "text-text-muted"} />
+                <Icon size={12} className={nodeTextColorFor(ref.type)} />
                 <span className="text-text-primary">{ref.label}</span>
                 {onRemoveReference && (
                   <button

@@ -192,7 +192,11 @@ export function compareRerunResult(manifest: AnalysisManifest, result: RerunLoad
       columnCountDelta,
       schemaChanged,
       ...(baselineIncomplete ? { baselineIncomplete: true } : {}),
-      summary: describeDrift({ beforeRows, beforeCols, beforeChecksum, after, baselineIncomplete, checksumComparable }),
+      summary: describeDrift({
+        beforeRows, beforeCols, beforeChecksum, after,
+        baselineIncomplete, checksumComparable,
+        rowCountDelta, columnCountDelta, schemaChanged,
+      }),
     },
   };
 }
@@ -205,21 +209,26 @@ function describeDrift(input: {
   after: RerunSnapshot;
   baselineIncomplete: boolean;
   checksumComparable: boolean;
+  rowCountDelta: number;
+  columnCountDelta: number;
+  schemaChanged: boolean;
 }): string {
-  const { beforeRows, beforeCols, beforeChecksum, after, baselineIncomplete, checksumComparable } = input;
+  const {
+    beforeRows, beforeCols, beforeChecksum, after,
+    baselineIncomplete, checksumComparable,
+    rowCountDelta, columnCountDelta, schemaChanged,
+  } = input;
   if (baselineIncomplete) {
     return `原留痕没有行数/校验和基线，无法确认复现一致（本次 ${after.rowCount} 行 × ${after.columnCount} 列）`;
   }
   const parts: string[] = [];
-  const rowCountDelta = typeof beforeRows === "number" ? (after.rowCount ?? 0) - beforeRows : 0;
-  const columnCountDelta = typeof beforeCols === "number" ? (after.columnCount ?? 0) - beforeCols : 0;
   if (rowCountDelta !== 0) {
     parts.push(`行数 ${beforeRows} → ${after.rowCount}（${rowCountDelta > 0 ? "+" : ""}${rowCountDelta}）`);
   }
   if (columnCountDelta !== 0) {
     parts.push(`列数 ${beforeCols} → ${after.columnCount}（${columnCountDelta > 0 ? "+" : ""}${columnCountDelta}）`);
   }
-  if (checksumComparable && beforeChecksum!.schemaHash !== after.checksum!.schemaHash) {
+  if (checksumComparable && schemaChanged) {
     parts.push(
       parts.length === 0
         ? `列结构变化（校验和 ${beforeChecksum!.schemaHash} → ${after.checksum!.schemaHash}）`

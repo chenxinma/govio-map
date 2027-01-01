@@ -1,26 +1,11 @@
 import { useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { ChevronDown, ChevronRight, Wrench, Check, X, Loader2, Database, Code, Table2, FileText, BarChart3, CornerDownLeft, ShieldAlert } from "lucide-react";
+import { ChevronDown, ChevronRight, Wrench, Check, X, Loader2, Database, CornerDownLeft, ShieldAlert } from "lucide-react";
 import type { ChatMessage as ChatMessageType, ToolCall, SecretRedirectInfo } from "../../hooks/useChat";
-import type { ReferencedNode, NodeType } from "../../types";
+import type { ReferencedNode } from "../../types";
+import { nodeIconFor, nodeTextColorFor } from "./node-appearance";
 import { MarkdownTable, MarkdownCode } from "./WideContent";
-
-const NODE_ICONS: Record<NodeType, typeof Database> = {
-  sourceTable: Database,
-  sqlQuery: Code,
-  dataFrame: Table2,
-  report: FileText,
-  chart: BarChart3,
-};
-
-const NODE_COLORS: Record<NodeType, string> = {
-  sourceTable: "text-node-source",
-  sqlQuery: "text-node-sql",
-  dataFrame: "text-node-df",
-  report: "text-node-report",
-  chart: "text-node-chart",
-};
 
 function formatArgs(tool: ToolCall): string | null {
   const { args } = tool;
@@ -113,13 +98,13 @@ function ReferenceChips({ nodes }: { nodes: ReferencedNode[] }) {
   return (
     <div className="flex flex-wrap gap-1.5 mb-2">
       {nodes.map((ref) => {
-        const Icon = NODE_ICONS[ref.type] || Database;
+        const Icon = nodeIconFor(ref.type);
         return (
           <span
             key={ref.nodeId}
             className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs bg-[#f0f0f0] border border-border-subtle"
           >
-            <Icon size={10} className={NODE_COLORS[ref.type] || "text-text-muted"} />
+            <Icon size={10} className={nodeTextColorFor(ref.type)} />
             <span className="text-text-secondary">{ref.label}</span>
           </span>
         );
